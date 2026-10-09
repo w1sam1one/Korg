@@ -1,0 +1,193 @@
+import 'package:flutter/material.dart';
+
+import '../state/app_scope.dart';
+import '../widgets/bin_list.dart';
+import '../widgets/bin_map.dart';
+import '../widgets/bin_widgets.dart';
+import '../widgets/status_widgets.dart';
+import 'area_picker_screen.dart';
+import 'history_screen.dart';
+
+enum _MenuAction { switchArea, newRound, history, theme, logout }
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Synka och kontrollera ny dag när appen öppnas igen.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (!mounted) return;
+      final s = AppScope.read(context);
+      s.checkNewDay();
+      s.syncNow();
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _optimize() async {
+    final s = AppScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    if (s.bins.where((b) => !s.isDone(b)).isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Alla korgar är redan tömda')));
+      return;
+    }
+    final plan = await s.optimizeRoute();
+    if (plan == null || !mounted) return;
+    final mins = plan.durationS != null ? ' · ca ${(plan.durationS! / 60).round()} min' : '';
+    // Utan position börjar rutten vid en ytterkant av läget – säg varför.
+    final noPos = s.lastRouteUsedPosition
+        ? ''
+        : '\nDin position saknas, så rutten börjar i utkanten av läget. Slå på platstjänster för ett bättre förslag.';
+    messenger.showSnackBar(SnackBar(
+      duration: Duration(seconds: s.lastRouteUsedPosition ? 4 : 8),
+      content: Text('Rutt klar: ${plan.order.length} korgar, ${formatDistance(plan.distanceM)}$mins$noPos'),
+    ));
+  }
+
+  Future<void> _onMenu(_MenuAction a) async {
+    final s = AppScope.read(context);
+    final nav = Navigator.of(context);
+    switch (a) {
+      case _MenuAction.switchArea:
+        await nav.push(MaterialPageRoute<void>(builder: (_) => const AreaPickerScreen(isSwitch: true)));
+      case _MenuAction.newRound:
+        final okRound = await _confirm(
+          'Starta ny runda?',
+          'Alla korgar visas som otömda igen (t.ex. inför eftermiddagens runda). Historiken påverkas inte.',
+          'STARTA',
+        );
+        if (okRound) await s.startNewRound();
+      case _MenuAction.history:
+        await nav.push(MaterialPageRoute<void>(builder: (_) => const HistoryScreen()));
+      case _MenuAction.theme:
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        await s.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
+      case _MenuAction.logout:
+        final pending = s.pendingCount;
+        final okLogout = await _confirm(
+          'Logga ut?',
+          pending > 0
+              ? '$pending tömningar är inte skickade än. De sparas i telefonen och skickas när du loggar in igen.'
+              : 'Du kan logga in igen när som helst.',
+          'LOGGA UT',
+        );
+        if (okLogout) await s.logout();
+    }
+  }
+
+  Future<bool> _confirm(String title, String body, String yes) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body, style: const TextStyle(fontSize: 18)),
+        actions: [
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('AVBRYT')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(yes)),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final area = s.currentArea;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(area?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text('${s.doneCount} av ${s.bins.length} tömda',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
+          ],
+        ),
+        actions: [
+          const SyncIndicator(),
+          PopupMenuButton<_MenuAction>(
+            tooltip: 'Meny',
+            icon: const Icon(Icons.more_vert, size: 34),
+            onSelected: _onMenu,
+            itemBuilder: (_) => [
+              _item(_MenuAction.switchArea, Icons.swap_horiz, 'Byt läge'),
+              _item(_MenuAction.newRound, Icons.restart_alt, 'Starta ny runda'),
+              _item(_MenuAction.history, Icons.history, 'Min historik'),
+              _item(_MenuAction.theme, dark ? Icons.light_mode : Icons.dark_mode, dark ? 'Ljust läge' : 'Mörkt läge'),
+              _item(_MenuAction.logout, Icons.logout, 'Logga ut'),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          const StatusBanners(),
+          Expanded(
+            child: IndexedStack(
+              index: _tab,
+              children: const [BinMap(), BinList()],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: SizedBox(
+                width: double.infinity,
+                height: 72,
+                child: FilledButton.icon(
+                  onPressed: s.routing ? null : _optimize,
+                  icon: s.routing
+                      ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3))
+                      : const Icon(Icons.route, size: 32),
+                  label: Text(s.routing ? 'BERÄKNAR…' : 'OPTIMERA RUTT'),
+                ),
+              ),
+            ),
+            NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
+                NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<_MenuAction> _item(_MenuAction a, IconData icon, String text) => PopupMenuItem(
+        value: a,
+        height: 64,
+        child: Row(children: [
+          Icon(icon, size: 30),
+          const SizedBox(width: 16),
+          Text(text, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+        ]),
+      );
+}

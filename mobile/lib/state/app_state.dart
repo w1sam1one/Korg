@@ -1,0 +1,577 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:uuid/uuid.dart';
+
+import '../config.dart';
+import '../models/models.dart';
+import '../services/api_client.dart';
+import '../services/local_router.dart';
+import '../services/local_store.dart';
+import '../services/location_service.dart';
+
+/// Appens samlade tillstånd.
+///
+/// Principen för offline: allt personalen gör skrivs först till en lokal kö (Hive)
+/// och visas direkt i appen. Kön skickas till servern så fort det finns täckning.
+/// Varje händelse har ett UUID, så servern registrerar den bara en gång även om
+/// den skickas flera gånger.
+class AppState extends ChangeNotifier {
+  AppState(this.store)
+      : api = ApiClient(baseUrl: store.getString('server_url') ?? AppConfig.defaultApiUrl);
+
+  final LocalStore store;
+  final ApiClient api;
+  final Uuid _uuid = const Uuid();
+  final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
+
+  Staff? staff;
+  List<Area> areas = [];
+  Area? currentArea;
+  List<Bin> bins = [];
+  RoutePlan? route;
+  LatLng? myPosition;
+
+  bool online = true;
+
+  /// Kunde personalens position användas som startpunkt vid senaste ruttberäkningen?
+  bool lastRouteUsedPosition = false;
+  bool authExpired = false;
+  bool syncing = false;
+  bool routing = false;
+  DateTime? lastSyncAt;
+  String? lastError;
+
+  DateTime? _manualRoundStart;
+
+  /// Mina tömningar i denna runda: opId -> {bin_id, at, prev}. Används för "Ångra".
+  Map<String, Map<String, dynamic>> _myEmpties = {};
+  final Set<String> _inFlight = {};
+  Timer? _timer;
+
+  // ================================================================ getters
+  bool get loggedIn => staff != null;
+
+  /// Läget väljs en gång per dag (personal kan vikariera i olika lägen olika dagar).
+  /// Frågan ställs vid start och när appen öppnas igen en ny dag – aldrig mitt i ett pass.
+  bool get needsArea => currentArea == null || _areaPickRequired;
+  bool _areaPickRequired = false;
+
+  /// Anropas när appen kommer tillbaka från bakgrunden.
+  void checkNewDay() {
+    if (currentArea != null && store.getString('area_date') != _today() && !_areaPickRequired) {
+      _areaPickRequired = true;
+      notifyListeners();
+    }
+  }
+
+  int get pendingCount => staff == null ? 0 : store.pendingCountFor(staff!.id);
+
+  /// Rundan börjar vid midnatt, eller när personalen trycker "Starta ny runda".
+  DateTime get roundStart {
+    final n = DateTime.now();
+    final midnight = DateTime(n.year, n.month, n.day);
+    final manual = _manualRoundStart;
+    return manual != null && manual.isAfter(midnight) ? manual : midnight;
+  }
+
+  bool isDone(Bin b) => b.lastEmptiedAt != null && !b.lastEmptiedAt!.isBefore(roundStart);
+
+  int get doneCount => bins.where(isDone).length;
+
+  /// Korgar i föreslagen ordning: kvarvarande först (ruttordning), tömda sist.
+  List<Bin> get orderedBins {
+    final idx = <int, int>{};
+    final r = route;
+    if (r != null) {
+      for (var i = 0; i < r.order.length; i++) {
+        idx[r.order[i]] = i;
+      }
+    }
+    final pending = bins.where((b) => !isDone(b)).toList()
+      ..sort((a, b) {
+        final ia = idx[a.id], ib = idx[b.id];
+        if (ia != null && ib != null) return ia.compareTo(ib);
+        if (ia != null) return -1;
+        if (ib != null) return 1;
+        return a.name.compareTo(b.name);
+      });
+    final done = bins.where(isDone).toList()
+      ..sort((a, b) => b.lastEmptiedAt!.compareTo(a.lastEmptiedAt!));
+    return [...pending, ...done];
+  }
+
+  /// Nummer i ruttförslaget (1, 2, 3 …) eller null.
+  int? routeNumber(Bin b) {
+    final i = route?.order.indexOf(b.id) ?? -1;
+    return i >= 0 ? i + 1 : null;
+  }
+
+  /// Nästa korg att tömma enligt rutten.
+  Bin? get nextBin {
+    if (route == null) return null;
+    for (final b in orderedBins) {
+      if (!isDone(b) && routeNumber(b) != null) return b;
+    }
+    return null;
+  }
+
+  Bin? binById(int? id) {
+    for (final b in bins) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  /// Kan personalen ångra sin senaste tömning av korgen?
+  String? undoableOpFor(Bin b) {
+    final me = staff;
+    if (me == null || !isDone(b) || b.lastEmptiedBy != me.id) return null;
+    String? best;
+    DateTime? bestAt;
+    _myEmpties.forEach((opId, e) {
+      if (e['bin_id'] != b.id) return;
+      final at = DateTime.parse(e['at'] as String);
+      if (bestAt == null || at.isAfter(bestAt!)) {
+        best = opId;
+        bestAt = at;
+      }
+    });
+    return best;
+  }
+
+  // ================================================================ start
+  Future<void> init() async {
+    themeMode.value = switch (store.getString('theme_mode')) {
+      'dark' => ThemeMode.dark,
+      'light' => ThemeMode.light,
+      _ => ThemeMode.system,
+    };
+    final token = await store.readToken();
+    final staffJson = store.getJson('staff');
+    if (token == null || staffJson is! Map) return;
+
+    api.token = token;
+    staff = Staff.fromJson(staffJson.cast<String, dynamic>());
+    areas = _readCachedAreas();
+    final areaJson = store.getJson('current_area');
+    if (areaJson is Map) {
+      currentArea = Area.fromJson(areaJson.cast<String, dynamic>());
+      _loadAreaCache(currentArea!.id);
+    }
+    _areaPickRequired = store.getString('area_date') != _today();
+    _manualRoundStart = DateTime.tryParse(store.getString('round_start') ?? '');
+    final me = store.getJson('my_empties');
+    if (me is Map) {
+      _myEmpties = me.map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>()));
+    }
+    _startTimer();
+    unawaited(refreshAreas());
+    unawaited(syncNow());
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(AppConfig.syncInterval, (_) => syncNow());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    themeMode.dispose();
+    super.dispose();
+  }
+
+  // ================================================================ inloggning
+  Future<void> login(String serverUrl, String username, String password) async {
+    api.baseUrl = serverUrl;
+    final previousId = staff?.id;
+    final r = await api.login(username, password);
+    api.token = r.token;
+    await store.writeToken(r.token);
+    await store.setString('server_url', api.baseUrl);
+    await store.setJson('staff', r.staff.toJson());
+    if (previousId != null && previousId != r.staff.id) {
+      currentArea = null;
+      bins = [];
+      route = null;
+      _myEmpties = {};
+    }
+    staff = r.staff;
+    authExpired = false;
+    lastError = null;
+    online = true;
+    _startTimer();
+    notifyListeners();
+    await refreshAreas();
+    unawaited(syncNow());
+  }
+
+  /// Loggar ut. Osynkade händelser ligger kvar i kön och skickas nästa gång
+  /// samma person loggar in.
+  Future<void> logout() async {
+    _timer?.cancel();
+    staff = null;
+    currentArea = null;
+    areas = [];
+    bins = [];
+    route = null;
+    myPosition = null;
+    authExpired = false;
+    lastError = null;
+    _manualRoundStart = null;
+    _myEmpties = {};
+    api.token = null;
+    await store.clearSession();
+    notifyListeners();
+  }
+
+  // ================================================================ lägen och korgar
+  List<Area> _readCachedAreas() {
+    final j = store.getJson('areas');
+    if (j is! List) return [];
+    return j.map((e) => Area.fromJson((e as Map).cast<String, dynamic>())).toList();
+  }
+
+  void _loadAreaCache(int areaId) {
+    final b = store.getJson('bins_$areaId');
+    bins = b is List ? b.map((e) => Bin.fromJson((e as Map).cast<String, dynamic>())).toList() : [];
+    final r = store.getJson('route_$areaId');
+    route = r is Map ? RoutePlan.fromJson(r.cast<String, dynamic>()) : null;
+  }
+
+  Future<void> _saveBins() async {
+    final a = currentArea;
+    if (a != null) await store.setJson('bins_${a.id}', bins.map((b) => b.toJson()).toList());
+  }
+
+  Future<void> refreshAreas() async {
+    try {
+      areas = await api.areas();
+      online = true;
+      await store.setJson('areas', areas.map((a) => a.toJson()).toList());
+      final cur = currentArea;
+      if (cur != null) {
+        for (final a in areas) {
+          if (a.id == cur.id) currentArea = a;
+        }
+      }
+    } on ApiException catch (e) {
+      _handleError(e);
+    }
+    notifyListeners();
+  }
+
+  Future<void> selectArea(Area a) async {
+    final changed = currentArea?.id != a.id;
+    currentArea = a;
+    _areaPickRequired = false;
+    await store.setJson('current_area', a.toJson());
+    await store.setString('area_date', _today());
+    if (changed) _loadAreaCache(a.id);
+    notifyListeners();
+    await refreshBins();
+  }
+
+  Future<void> refreshBins() async {
+    final area = currentArea;
+    if (area == null) return;
+    try {
+      final fresh = await api.areaBins(area.id);
+      online = true;
+      if (currentArea?.id != area.id) return; // bytte läge under tiden
+      bins = _applyPending(fresh);
+      // Ta bort korgar ur rutten som inte längre hör till läget.
+      final r = route;
+      if (r != null) {
+        final ids = bins.map((b) => b.id).toSet();
+        if (r.order.any((id) => !ids.contains(id))) {
+          route = null;
+          await store.remove('route_${area.id}');
+        }
+      }
+      await _saveBins();
+    } on ApiException catch (e) {
+      _handleError(e);
+    }
+    notifyListeners();
+  }
+
+  /// Lägger köade (ännu inte skickade) händelser ovanpå serverns data,
+  /// så att det personalen gjort inte "försvinner" när listan uppdateras.
+  List<Bin> _applyPending(List<Bin> server) {
+    final me = staff;
+    if (me == null) return server;
+    final byId = {for (final b in server) b.id: b};
+    for (final op in store.pendingOps()) {
+      if (op.staffId != me.id) continue;
+      final b = byId[op.binId];
+      if (b == null) continue;
+      switch (op.type) {
+        case 'empty':
+          byId[b.id] = _applyEmpty(b, op.at);
+        case 'status':
+          if (b.statusUpdatedAt == null || !op.at.isBefore(b.statusUpdatedAt!)) {
+            byId[b.id] = b.withStatus(binStatusFromApi(op.status), op.at);
+          }
+        case 'undo_empty':
+          final prev = op.prevBin;
+          if (prev != null) {
+            final p = Bin.fromJson(prev);
+            byId[b.id] = b.withEmptied(p.lastEmptiedAt, p.lastEmptiedBy, p.lastEmptiedByName);
+          }
+      }
+    }
+    return server.map((b) => byId[b.id]!).toList();
+  }
+
+  Bin _applyEmpty(Bin b, DateTime at) {
+    final me = staff!;
+    var nb = b;
+    if (b.lastEmptiedAt == null || !at.isBefore(b.lastEmptiedAt!)) {
+      nb = nb.withEmptied(at, me.id, me.name);
+    }
+    if (b.statusUpdatedAt == null || !at.isBefore(b.statusUpdatedAt!)) {
+      nb = nb.withStatus(BinStatus.ok, at);
+    }
+    return nb;
+  }
+
+  void _replaceBin(Bin nb) {
+    bins = [for (final b in bins) b.id == nb.id ? nb : b];
+  }
+
+  // ================================================================ händelser
+  /// Markerar korgen som tömd. Returnerar händelsens id (för "Ångra").
+  Future<String> markEmptied(Bin b) async {
+    final me = staff!;
+    final now = DateTime.now().toUtc();
+    final op = PendingOp(
+      id: _uuid.v4(),
+      type: 'empty',
+      staffId: me.id,
+      binId: b.id,
+      at: now,
+      createdAt: now,
+      prevBin: b.toJson(),
+    );
+    await store.addOp(op);
+    _replaceBin(_applyEmpty(b, now));
+    _myEmpties[op.id] = {'bin_id': b.id, 'at': now.toIso8601String(), 'prev': b.toJson()};
+    await _saveMyEmpties();
+    await _saveBins();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+    return op.id;
+  }
+
+  Future<void> undoEmptied(String opId) async {
+    final me = staff;
+    if (me == null) return;
+    final info = _myEmpties.remove(opId);
+    final queued = store.getOp(opId);
+    final prevJson = (queued?.prevBin ?? info?['prev']) as Map<String, dynamic>?;
+    final binId = queued?.binId ?? info?['bin_id'] as int?;
+
+    if (queued != null && !_inFlight.contains(opId)) {
+      // Inte skickad än – stryk den bara ur kön.
+      await store.removeOp(opId);
+    } else {
+      // Redan skickad (eller på väg) – köa en ångra-händelse.
+      final now = DateTime.now().toUtc();
+      await store.addOp(PendingOp(
+        id: _uuid.v4(),
+        type: 'undo_empty',
+        staffId: me.id,
+        binId: binId,
+        targetId: opId,
+        at: now,
+        createdAt: now,
+        prevBin: prevJson,
+      ));
+    }
+    final b = binById(binId);
+    if (b != null && prevJson != null) {
+      final p = Bin.fromJson(prevJson);
+      _replaceBin(b.withEmptied(p.lastEmptiedAt, p.lastEmptiedBy, p.lastEmptiedByName).withStatus(p.status, p.statusUpdatedAt));
+    }
+    await _saveMyEmpties();
+    await _saveBins();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+  }
+
+  Future<void> reportStatus(Bin b, BinStatus status) async {
+    final me = staff!;
+    final now = DateTime.now().toUtc();
+    await store.addOp(PendingOp(
+      id: _uuid.v4(),
+      type: 'status',
+      staffId: me.id,
+      binId: b.id,
+      status: binStatusToApi(status),
+      at: now,
+      createdAt: now,
+    ));
+    _replaceBin(b.withStatus(status, now));
+    await _saveBins();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+  }
+
+  Future<void> startNewRound() async {
+    _manualRoundStart = DateTime.now();
+    await store.setString('round_start', _manualRoundStart!.toIso8601String());
+    _myEmpties = {};
+    await _saveMyEmpties();
+    route = null;
+    final a = currentArea;
+    if (a != null) await store.remove('route_${a.id}');
+    notifyListeners();
+  }
+
+  Future<void> _saveMyEmpties() async {
+    // Spara bara denna rundas tömningar.
+    final start = roundStart;
+    _myEmpties.removeWhere((_, e) => DateTime.parse(e['at'] as String).isBefore(start));
+    await store.setJson('my_empties', _myEmpties);
+  }
+
+  // ================================================================ synk
+  Future<void> syncNow({bool refresh = true}) async {
+    final me = staff;
+    if (me == null || syncing) return;
+    syncing = true;
+    notifyListeners();
+    try {
+      final ops = store.pendingOps().where((o) => o.staffId == me.id).toList();
+      for (var i = 0; i < ops.length; i += 100) {
+        await _sendChunk(ops.sublist(i, math.min(i + 100, ops.length)));
+      }
+      online = true;
+      authExpired = false;
+      lastSyncAt = DateTime.now();
+      if (refresh) await refreshBins();
+    } on ApiException catch (e) {
+      _handleError(e);
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+  }
+
+  /// Skickar en grupp köade händelser. Underkänner servern hela gruppen
+  /// (t.ex. för att en händelse är trasig) skickas de en och en, så att en
+  /// enda dålig händelse aldrig kan blockera kön för alltid.
+  Future<void> _sendChunk(List<PendingOp> chunk) async {
+    final ids = chunk.map((o) => o.id).toList();
+    _inFlight.addAll(ids);
+    try {
+      final results = await api.sync(chunk.map((o) => o.toApi()).toList());
+      for (final r in results) {
+        final id = r['id'] as String;
+        if (r['ok'] == true) {
+          await store.removeOp(id);
+        } else if (r['permanent'] == true) {
+          await store.removeOp(id);
+          lastError = 'Kunde inte spara en händelse: ${r['error']}';
+        }
+      }
+    } on ApiException catch (e) {
+      final rejected = e.statusCode == 400 || e.statusCode == 422;
+      if (!rejected) rethrow;
+      if (chunk.length == 1) {
+        await store.removeOp(chunk.first.id);
+        lastError = 'En händelse kunde inte sparas och togs bort: ${e.message}';
+      } else {
+        for (final op in chunk) {
+          await _sendChunk([op]);
+        }
+      }
+    } finally {
+      _inFlight.removeAll(ids);
+    }
+  }
+
+  void _handleError(ApiException e) {
+    if (e.offline) {
+      online = false;
+    } else if (e.unauthorized) {
+      authExpired = true;
+    } else {
+      lastError = e.message;
+    }
+  }
+
+  void clearError() {
+    lastError = null;
+    notifyListeners();
+  }
+
+  // ================================================================ rutt och position
+  Future<LatLng?> locate() async {
+    final p = await LocationService.current();
+    if (p != null) {
+      myPosition = p;
+      notifyListeners();
+    }
+    return p;
+  }
+
+  /// Ber servern (OSRM/Google) om bästa ordning för de korgar som är kvar.
+  /// Utan täckning räknas en enklare ordning ut i telefonen.
+  Future<RoutePlan?> optimizeRoute() async {
+    final area = currentArea;
+    if (area == null) return null;
+    final pending = bins.where((b) => !isDone(b)).toList();
+    if (pending.isEmpty) return null;
+    routing = true;
+    notifyListeners();
+    try {
+      final pos = await LocationService.current();
+      if (pos != null) myPosition = pos;
+      lastRouteUsedPosition = pos != null;
+      RoutePlan plan;
+      try {
+        plan = await api.optimizeRoute(
+          areaId: area.id,
+          binIds: pending.map((b) => b.id).toList(),
+          start: pos,
+        );
+        online = true;
+      } on ApiException catch (e) {
+        _handleError(e);
+        // Servern nåddes men sa nej (t.ex. för många försök i rad): behåll
+        // nuvarande rutt och visa serverns meddelande i stället för att gissa.
+        final serverSaidNo = !e.offline && !e.unauthorized && (e.statusCode ?? 500) < 500;
+        if (serverSaidNo) return null;
+        plan = LocalRouter.plan(pending, pos);
+      }
+      if (currentArea?.id == area.id) {
+        route = plan;
+        await store.setJson('route_${area.id}', plan.toJson());
+      }
+      return plan;
+    } finally {
+      routing = false;
+      notifyListeners();
+    }
+  }
+
+  // ================================================================ inställningar
+  Future<void> setThemeMode(ThemeMode m) async {
+    themeMode.value = m;
+    await store.setString('theme_mode', switch (m) {
+      ThemeMode.dark => 'dark',
+      ThemeMode.light => 'light',
+      ThemeMode.system => 'system',
+    });
+  }
+
+  static String _today() {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
+}

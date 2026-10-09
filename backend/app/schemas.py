@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+Status = Literal["ok", "snart_full", "full"]
+Role = Literal["staff", "admin"]
+
+
+def _aware(v: datetime | None) -> datetime | None:
+    if v is not None and v.tzinfo is None:
+        return v.replace(tzinfo=UTC)
+    return v
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ---------- Läge ----------
+class AreaOut(ORM):
+    id: int
+    name: str
+    bin_ids: list[int]
+    bin_count: int
+
+
+class AreaIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+# ---------- Korg ----------
+class BinOut(ORM):
+    id: int
+    name: str
+    lat: float
+    lng: float
+    area_id: int | None
+    area_name: str | None
+    status: Status
+    status_updated_at: datetime | None
+    last_emptied_at: datetime | None
+    last_emptied_by: int | None
+    last_emptied_by_name: str | None
+    lock_method: str
+    active: bool
+
+
+class BinCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    area_id: int | None = None
+    status: Status = "ok"
+    lock_method: str = Field(default="nyckel", max_length=50)
+
+
+class BinUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    area_id: int | None = None
+    status: Status | None = None
+    lock_method: str | None = Field(default=None, max_length=50)
+    active: bool | None = None
+
+
+# ---------- Personal ----------
+class StaffOut(ORM):
+    id: int
+    name: str
+    username: str
+    role: Role
+    default_area_id: int | None
+    default_area_name: str | None
+    active: bool
+
+
+class StaffCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    username: str = Field(pattern=r"^[a-z0-9._-]{2,40}$")
+    password: str = Field(min_length=8, max_length=200)
+    role: Role = "staff"
+    default_area_id: int | None = None
+
+
+class StaffUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+    role: Role | None = None
+    default_area_id: int | None = None
+    active: bool | None = None
+
+
+# ---------- Inloggning ----------
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"  # noqa: S105 – inte ett lösenord
+    expires_at: datetime
+    staff: StaffOut
+
+
+# ---------- Tömning / synk ----------
+class EmptyingOut(ORM):
+    id: int
+    client_event_id: str
+    bin_id: int
+    bin_name: str
+    area_name: str | None
+    staff_id: int | None
+    staff_name: str | None
+    emptied_at: datetime
+    received_at: datetime
+    undone_at: datetime | None
+
+
+class EmptyingIn(BaseModel):
+    client_event_id: str = Field(min_length=8, max_length=64)
+    bin_id: int
+    emptied_at: datetime
+
+    @field_validator("emptied_at")
+    @classmethod
+    def make_aware(cls, v):
+        return _aware(v)
+
+
+class SyncOp(BaseModel):
+    """En köad händelse från appen. id = klientens UUID (idempotensnyckel)."""
+
+    id: str = Field(min_length=8, max_length=64)
+    type: Literal["empty", "undo_empty", "status"]
+    at: datetime
+    bin_id: int | None = None
+    status: Status | None = None
+    target_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("at")
+    @classmethod
+    def make_aware(cls, v):
+        return _aware(v)
+
+
+class SyncIn(BaseModel):
+    ops: list[SyncOp] = Field(max_length=500)
+
+
+class SyncResult(BaseModel):
+    id: str
+    ok: bool
+    error: str | None = None
+    # permanent=True betyder att appen ska sluta försöka (t.ex. korgen finns inte).
+    permanent: bool = False
+
+
+class SyncOut(BaseModel):
+    results: list[SyncResult]
+    bins: list[BinOut]
+
+
+class StatusIn(BaseModel):
+    status: Status
+    reported_at: datetime | None = None
+
+    @field_validator("reported_at")
+    @classmethod
+    def make_aware(cls, v):
+        return _aware(v)
+
+
+# ---------- Rutt ----------
+class LatLng(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+class RouteIn(BaseModel):
+    area_id: int | None = None
+    bin_ids: list[int] | None = Field(default=None, max_length=300)
+    start: LatLng | None = None
+    roundtrip: bool = False
+    provider: Literal["osrm", "google", "local"] | None = None
+
+
+class RouteOut(BaseModel):
+    provider: str
+    order: list[int]
+    distance_m: float
+    duration_s: float | None
+    geometry: list[list[float]]  # [[lat, lng], ...]
+    road_geometry: bool
+    warnings: list[str]

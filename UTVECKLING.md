@@ -1,0 +1,121 @@
+# Utveckla Korgrundan vidare
+
+Den här guiden är till för den som ska bygga vidare på koden, till exempel i RFID-fasen.
+
+## Hur delarna hänger ihop
+
+```
+ ┌──────────────┐   HTTPS/JSON   ┌───────────────────┐   SQL    ┌──────────────┐
+ │ Flutter-app  │ ─────────────▶ │  FastAPI-backend   │ ───────▶ │ SQLite /     │
+ │ (personal)   │ ◀───────────── │  app/routers/*     │          │ Postgres     │
+ └──────────────┘                │  app/services.py   │          └──────────────┘
+        ▲                        │  app/routing.py ───┼──▶ OSRM (Proxmox) / Google
+ ┌──────┴───────┐                └─────────▲──────────┘
+ │ Hive-cache + │                          │
+ │ offline-kö   │                ┌─────────┴─────────┐
+ └──────────────┘                │ Admin-webb        │
+                                 │ (backend/admin)   │
+                                 └───────────────────┘
+```
+
+**Grundprinciper. Bryt inte mot dem utan att tänka efter:**
+
+1. **Servern är sanningen.** Appen visar en lokal kopia och lägger sina egna köade händelser ovanpå.
+2. **Allt personalen gör går via `POST /api/sync`** som händelser med ett UUID från klienten. Servern
+   är *idempotent*: samma händelse kan skickas flera gånger utan dubbletter.
+3. **Ordningsoberoende.** Händelser kan komma fram i fel ordning efter en offline-period. Varje
+   ändring jämför tidsstämplar (`at >= senast_ändrad`) i stället för att skriva över blint.
+4. **Loggen är bevis.** Tömningar raderas aldrig av vanliga användare. Ångra sätter `undone_at`,
+   och korgar med historik arkiveras i stället för att raderas.
+5. **Säkert som standard.** Demodata och `/docs` är avstängda om de inte slås på. Admin-funktioner
+   kräver rollen `admin` på servern. Det räcker inte att dölja dem i gränssnittet.
+
+## Kodkarta
+
+| Del | Fil | Ansvar |
+|---|---|---|
+| Backend | `app/models.py` | Datamodell (Korg, Läge, Personal, Tömning) |
+| | `app/schemas.py` | Vad API:t tar emot och skickar (validering) |
+| | `app/services.py` | Affärslogik för tömning, ångra och status, gemensam för synk och REST |
+| | `app/routing.py` | Ruttoptimering (OSRM, Google, lokal reserv) |
+| | `app/security.py` | Lösenord, token, inloggningsspärr, gräns för anrop |
+| | `app/main.py` | Start, säkerhetsheaders, versionskrav |
+| | `migrations/` | Alembic-migreringar (databasens historik) |
+| Admin | `admin/admin.js` | Allt i admin-vyn, ren JS utan byggsteg |
+| App | `lib/state/app_state.dart` | All logik: synk, kö, rutt, ångra |
+| | `lib/services/api_client.dart` | HTTP, felmeddelanden, versionshuvud |
+| | `lib/services/local_store.dart` | Hive-cache, offline-kö, säker lagring av token |
+| | `lib/widgets/`, `lib/screens/` | Gränssnitt (inga API-anrop direkt härifrån) |
+
+## Vanliga ändringar steg för steg
+
+### Lägga till ett fält (exempel: `rfid_tag` på korg)
+
+1. `app/models.py`: lägg till `rfid_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)`.
+2. Skapa migrering:
+   ```bash
+   cd backend
+   alembic revision --autogenerate -m "rfid tag pa korg"   # använd ASCII i meddelandet
+   ```
+   Läs igenom filen i `migrations/versions/`. Den körs automatiskt vid nästa start.
+3. `app/schemas.py`: lägg till fältet i `BinOut`, `BinCreate` och `BinUpdate`.
+4. Admin: lägg till ett fält i formuläret i `admin/index.html` och i `body` i `admin.js`.
+5. App: lägg till fältet i `Bin` (`fromJson`, `toJson`, `withStatus`, `withEmptied`) i `lib/models/models.dart`.
+6. Tester: `pytest` kontrollerar automatiskt att migreringen matchar modellerna (`test_migrations.py`).
+
+### Lägga till en ny händelsetyp i offline-kön (exempel: `unlock` i RFID-fasen)
+
+1. `app/schemas.py`: lägg till typen i `SyncOp.type` (Literal).
+2. `app/services.py`: ny funktion och en gren i `apply_ops`. Gör den **idempotent**, till exempel en
+   tabell med `client_event_id` som unik nyckel, som `Emptying`.
+3. App: ny metod i `AppState` som skapar en `PendingOp`, och en gren i `_applyPending`.
+4. Testa: samma händelse två gånger, fel ordning, och en händelse som är för gammal.
+
+### Ändringar som påverkar appen
+
+- Höj `API_VERSION` i `app/main.py` när API:t ändras.
+- Höj `AppConfig.appVersion` **och** `version:` i `pubspec.yaml` vid varje ny app.
+- Måste gamla appar sluta fungera (t.ex. efter en säkerhetsfix)? Sätt `MIN_APP_VERSION` på
+  servern. Äldre appar får då ett tydligt "Uppdatera appen" i stället för konstiga fel.
+- Ta aldrig bort fält ur API-svaren direkt. Lägg till nya, låt gamla vara kvar en version.
+
+### Ny ruttleverantör
+
+Skriv en `plan_xxx(points, fixed_start, roundtrip, cfg) -> Plan` i `app/routing.py` och lägg till den
+i `plan_route`. Kasta `RoutingError` vid fel, så används reservberäkningen automatiskt.
+
+## Inför RFID-fasen
+
+`lock_method` finns redan på varje korg. Saker att tänka på när låsen kopplas in:
+
+- **Lägg aldrig permanenta låsnycklar i telefonen.** Låt servern ge ut kortlivade, signerade
+  upplåsningsbehörigheter för en viss korg och person, och logga varje upplåsning.
+- Upplåsning bör vara en egen händelsetyp med egen tabell, så att den syns i samma typ av logg.
+- Fundera på vad som händer offline: ska man kunna låsa upp utan täckning? Det är ett
+  säkerhetsbeslut som verksamheten bör ta, inte koden.
+
+## Inför AI-kameror och sensorer
+
+`POST /api/bins/{id}/status` och status-händelsen i synken kan ta emot fyllnadsgrad från kameror
+eller sensorer. Ge dem **inte** personalkonton. Lägg i stället till en roll `sensor` med egen
+API-nyckel, behörighet bara till statusändringar och en egen gräns för antal anrop.
+
+## Kodregler
+
+- **Python:** `ruff check .` och `ruff format .` (regler i `backend/pyproject.toml`, inklusive
+  säkerhetsreglerna `S` från bandit).
+- **Dart:** `dart format lib test` och `flutter analyze`.
+- **Varje buggfix får ett test** som hade fångat buggen.
+- Gränssnittstexter och kommentarer skrivs på svenska. Tryckytor ska vara minst 64 dp.
+- CI (`.github/workflows/ci.yml`) kör allt detta vid varje push. Dependabot föreslår
+  beroendeuppdateringar varje vecka.
+
+## Kända begränsningar (teknisk skuld)
+
+| Begränsning | Varför det spelar roll | Förslag |
+|---|---|---|
+| Inloggningsspärr och anropsgräns ligger i minnet | Fungerar bara med **en** serverprocess | Flytta till databasen eller Redis vid fler processer |
+| `AppState` saknar enhetstester | Offline-logiken är viktig men testas bara manuellt | Lägg `LocalStore` bakom ett interface och testa med en fejkad lagring |
+| Appen frågar servern var 30:e sekund | Lite onödig datatrafik | ETag/`If-None-Match` eller push i en senare version |
+| OSM:s publika kartserver | Användarpolicy vid större drift | Egen kartserver, ändra `TILE_URL` |
+| SQLite | Bra för ett fåtal samtidiga användare | Postgres via `DATABASE_URL` |

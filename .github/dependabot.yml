@@ -1,0 +1,15 @@
+# Föreslår uppdateringar av beroenden (bl.a. säkerhetsfixar) som pull requests.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: weekly }
+  - package-ecosystem: pub
+    directory: /mobile
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /backend
+    schedule: { interval: monthly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }

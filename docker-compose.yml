@@ -1,0 +1,29 @@
+# Backend + admin-webb. OSRM körs separat (se osrm/), gärna i en egen LXC på Proxmox.
+#   cp .env.example .env   # fyll i JWT_SECRET och OSRM_URL
+#   docker compose up -d --build
+#   Admin: http://<server>:8000/admin/
+services:
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - korgrundan-data:/data
+
+  # Avkommentera för Postgres i stället för SQLite (och sätt DATABASE_URL i .env,
+  # samt avkommentera psycopg i backend/requirements.txt).
+  # db:
+  #   image: postgres:16
+  #   restart: unless-stopped
+  #   environment:
+  #     POSTGRES_DB: korgrundan
+  #     POSTGRES_USER: korg
+  #     POSTGRES_PASSWORD: byt-mig
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+
+volumes:
+  korgrundan-data:
+  # pgdata:

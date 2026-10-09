@@ -1,0 +1,213 @@
+# Korgrundan
+
+Ett internt driftverktyg för gaturenhållningen. Personal som vikarierar i ett okänt läge ser
+**vilka papperskorgar som hör dit, var de står och i vilken ordning de bör tömmas**. Varje tömning
+sparas på servern med tid och person, även när mobiltäckningen är dålig.
+
+```
+korgrundan/
+├── backend/          FastAPI + SQLite/Postgres, REST-API, ruttoptimering
+│   ├── app/          API-kod (models, routers, routing, services …)
+│   ├── admin/        Admin-webben (vanlig HTML/JS, Leaflet ingår lokalt)
+│   ├── migrations/   Databasmigreringar (Alembic), körs automatiskt vid start
+│   ├── scripts/      smoke_test.py – kontrollerar en körande server
+│   └── tests/        pytest (41 tester)
+├── mobile/           Flutter-appen (iOS + Android)
+├── osrm/             Skript + compose för egen OSRM-server på Proxmox
+├── .github/          CI (tester, lint, säkerhetsregler) + Dependabot
+├── TESTA.md          Så testar du allt, steg för steg
+├── UTVECKLING.md     Arkitektur och hur man bygger vidare (t.ex. RFID-fasen)
+├── docker-compose.yml
+└── .env.example
+```
+
+---
+
+## 1. Snabbstart: backend + admin
+
+**Med Docker:**
+
+```bash
+cp .env.example .env          # sätt JWT_SECRET och OSRM_URL
+                              # för test: DEMO_SEED=1 (och ev. DOCS_ENABLED=1)
+docker compose up -d --build
+docker compose logs api       # demokontonas lösenord står här vid första start
+```
+
+**Utan Docker (för utveckling):**
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+DEMO_SEED=1 DEMO_PASSWORD=demo12345 DOCS_ENABLED=1 ROUTE_PROVIDER=local \
+  uvicorn app.main:app --reload --host 0.0.0.0
+```
+
+- Admin-vy: `http://<server>:8000/admin/`
+- API-dokumentation (Swagger): `http://<server>:8000/docs` (bara när `DOCS_ENABLED=1`)
+- Tester: se **[TESTA.md](TESTA.md)**
+
+Demodatan innehåller tre lägen i Göteborg centrum (Centrum Nord, Centrum Syd, Haga/Linné) med
+ungefärliga, påhittade positioner, samt kontona `admin`, `anna`, `bertil` och `cecilia`.
+**Byt lösenord och ersätt korgarna innan skarp drift.**
+
+### Lägga in riktiga korgar
+
+- I admin-vyn: **+ Ny korg**, klicka i kartan, spara. Dra i en vald korg för att korrigera positionen.
+- Många på en gång från CSV (semikolon, decimalkomma eller punkt går bra):
+
+  ```bash
+  python -m app.cli import-csv korgar.csv     # format: se backend/exempel_korgar.csv
+  python -m app.cli create-admin --username kim --name "Kim Karlsson"
+  python -m app.cli purge-log --older-than-days 365   # gallra gammal logg (GDPR)
+  ```
+
+---
+
+## 2. OSRM på Proxmox (ruttoptimering utan API-kostnad)
+
+OSRM räknar fram verkliga gångavstånd längs gatorna. Kör det i en egen LXC eller VM:
+
+1. Skapa en Debian 12-LXC (2 vCPU, 2 GB RAM, 8 GB disk räcker för Göteborg).
+   För Docker i LXC: slå på `nesting=1` och `keyctl=1` under *Options → Features*.
+2. Installera Docker och `apt install osmium-tool`.
+3. Kopiera mappen `osrm/` dit och kör:
+
+   ```bash
+   ./prepare.sh               # laddar ner Sverige, klipper ut Göteborg, bygger gångprofil
+   docker compose up -d
+   ```
+
+4. Sätt `OSRM_URL=http://<lxc-ip>:5000` och `OSRM_PROFILE=foot` i backendens `.env`.
+
+Kör `REFRESH=1 ./prepare.sh` ibland (t.ex. en gång i månaden) för färskare kartdata.
+Port 5000 ska bara nås från backend – öppna den inte mot internet.
+
+**Så räknas rutten:** backend hämtar en tidsmatris från OSRM (`/table`), väljer ordning med
+närmaste granne + 2-opt + or-opt och hämtar sedan gatugeometrin (`/route`). OSRM:s `/trip`
+används inte eftersom den inte klarar en öppen rutt med fri slutpunkt. Personalen slutar
+oftast vid sista korgen, inte där de började.
+
+**Google som alternativ:** `ROUTE_PROVIDER=google` + `GOOGLE_MAPS_API_KEY`. Gamla Directions API
+(`optimizeWaypoints=true`) går inte att aktivera i nya projekt sedan mars 2025, så koden använder
+Routes API (`computeRoutes` med `optimizeWaypointOrder`). Högst 25 mellanstopp per anrop, och
+anropen debiteras som *Compute Routes Pro*. Googles villkor begränsar också att deras ruttdata
+visas på en karta som inte kommer från Google, och appen använder OpenStreetMap. OSRM är därför
+det rekommenderade valet.
+
+**Reserv:** svarar inte OSRM/Google räknar backend ordningen på fågelvägen. Saknas täckning
+helt räknar appen själv. Linjen ritas då prickad och en remsa förklarar varför.
+
+---
+
+## 3. Flutter-appen
+
+Kräver Flutter 3.35 eller senare.
+
+```bash
+cd mobile
+./setup.sh                 # flutter create + behörigheter + pub get + analyze + test
+# eller för test mot http:// i lokalt nät:
+./setup.sh --allow-http
+flutter run --dart-define=API_URL=http://192.168.1.50:8000
+
+# Skarpt bygge: låst serveradress (ingen kan peka appen mot en falsk server)
+flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se \
+  --dart-define=ALLOW_SERVER_CHANGE=false
+```
+
+`setup.sh` skapar `android/` och `ios/` och lägger sedan in internet- och platsbehörighet,
+`minSdk 23` (krävs av säker lagring) och iOS-texten för platsåtkomst. I testbyggen kan
+serveradressen ändras under *Serverinställning* på inloggningsskärmen. I skarpa byggen tas
+fältet bort med `ALLOW_SERVER_CHANGE=false`.
+
+**Flöde i appen**
+
+1. Logga in → **välj läge för dagen**: ditt ordinarie läge ligger överst, alla andra lägen nedanför
+   (vikariat/extrapersonal). Frågan kommer en gång per dag, aldrig mitt i ett pass.
+2. **Karta**: bara lägets korgar, färg efter status (grön OK, gul snart full, röd full, grå = tömd
+   i denna runda). Status visas också som symbol och text, så färgen är aldrig enda ledtråden.
+3. **OPTIMERA RUTT**: använder din position som start och visar ordningen som nummer på kartan
+   och i listan. Kortet längst ner visar **NÄSTA** korg med en stor **TÖMD**-knapp.
+4. **Lista**: avbockning i ruttordning med 76 dp stora knappar. Efter varje tömning visas
+   **ÅNGRA** i 6 sekunder (felknapp med handskar). Tryck på en korg för detaljer, statusrapport
+   (OK / snart full / full) och vägbeskrivning.
+5. Menyn: byt läge, starta ny runda (t.ex. eftermiddag), min historik, mörkt läge, logga ut.
+
+**Design för utomhusbruk:** alla tryckytor är minst 64 dp, texten är större än standard och
+kontrasten hög (svart/vitt). Mörkt läge finns för tidiga vintermorgnar. Telefonens textstorlek
+respekteras upp till 130 %, lösenordet kan visas (lätt att skriva fel med handskar) och
+skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
+
+### Offline – så fungerar det
+
+- Dagens läge, korgar och rutt cachas i Hive. Kartbilder cachas av flutter_map.
+- Varje tömning och statusrapport läggs först i en **lokal kö** (Hive) och syns direkt i appen.
+- Kön skickas till `POST /api/sync` direkt, var 30:e sekund och när appen öppnas igen.
+- Varje händelse har ett **UUID**. Servern registrerar den bara en gång, även om den skickas flera gånger.
+- Servern tål händelser i fel ordning: en tömning kl. 08:10 som synkas efter en från 08:40 skriver
+  inte över den senare. Tidsstämplar långt fram i tiden (fel klocka) sätts till serverns tid.
+- Inloggningstoken ligger i Keychain/Keystore. Om den går ut ligger kön kvar tills samma person
+  loggar in igen. Utloggning raderar aldrig osynkade tömningar.
+
+---
+
+## 4. API (urval)
+
+| Metod | Sökväg | Vem | Beskrivning |
+|---|---|---|---|
+| POST | `/api/auth/login` | alla | Inloggning → token (spärr efter 8 felförsök) |
+| GET | `/api/me`, `/api/me/history` | personal | Egen profil och historik av tömda korgar |
+| GET | `/api/areas` | personal | Lägen med lista av korg-id |
+| GET | `/api/areas/{id}/bins` | personal | Korgar i ett läge |
+| POST/PATCH/DELETE | `/api/areas…` | admin | Hantera lägen |
+| GET/POST/PATCH/DELETE | `/api/bins…` | admin (GET: alla) | Korgar (CRUD) |
+| POST | `/api/bins/{id}/status` | personal | Rapportera fyllnadsgrad |
+| POST | `/api/sync` | personal | Offline-kö: `empty`, `undo_empty`, `status` |
+| GET | `/api/emptyings?format=csv` | admin | Tömningslogg med filter, CSV-export |
+| POST | `/api/route/optimize` | personal | Föreslagen ordning + geometri (max 10/min per person) |
+| GET/POST/PATCH | `/api/staff…` | admin | Personal, ordinarie läge, roll |
+| GET | `/api/health`, `/api/client-config` | alla | Drift och klientinställningar (kartserver, versionskrav) |
+
+En korg som har tömningshistorik **arkiveras** i stället för att raderas, så att loggen finns kvar
+som underlag för utfört arbete.
+
+---
+
+## 5. Säkerhet och drift
+
+Inbyggt skydd:
+
+- **Inloggning:** scrypt-hashade lösenord och token som går ut efter 16 h. Spärr efter 8
+  felförsök per konto. Per IP-adress spärras det först efter 40 försök, så att en person som
+  skriver fel inte låser ute kollegor bakom samma nät.
+- **Behörighet:** admin-funktioner kontrolleras på servern. Byte av lösenord eller inaktivering
+  loggar ut personen från alla enheter direkt.
+- **Webb:** strikt Content-Security-Policy, skydd mot inbäddning i ramar (clickjacking), `nosniff`,
+  och API-svar sparas aldrig i cache.
+- **Kostnadsskydd:** bara admin kan välja ruttleverantör (Google kostar per anrop), och varje person
+  får räkna högst 10 rutter per minut.
+- **Loggens trovärdighet:** händelser äldre än 7 dygn avvisas, och loggen visar både när tömningen
+  gjordes och när servern tog emot den. CSV-exporten skyddar mot formelinjektion i Excel.
+- **Säkert som standard:** demodata och `/docs` är avstängda om de inte slås på.
+
+Det här behöver du själv ordna:
+
+- Kör backend bakom en omvänd proxy med HTTPS (t.ex. Caddy eller Nginx Proxy Manager) och sätt
+  `FORWARDED_ALLOW_IPS` till proxyns IP.
+- Sätt `JWT_SECRET`. Exponera inte OSRM:s port 5000 utanför servernätet.
+- Admin-vyn är tänkt för internt nät eller VPN.
+- **Säkerhetskopiera** data-volymen och testa att återställningen fungerar.
+- **Personuppgifter:** loggen visar vem som tömde vad och när. Bestäm en gallringstid
+  (`purge-log`) och stäm av med arbetsgivaren om GDPR och eventuell MBL-förhandling innan skarp drift.
+- SQLite räcker för ett läge eller en stadsdel. Byt till Postgres via `DATABASE_URL` om många
+  ska skriva samtidigt. Migreringarna körs automatiskt vid start.
+
+En komplett checklista finns i [TESTA.md](TESTA.md#10-checklista-före-skarp-drift).
+
+## 6. Avgränsning: RFID-lås
+
+Låsintegrationen är en **separat, senare fas**. Just nu finns bara fältet `lock_method` på varje
+korg (standard `"nyckel"`). Det kan redigeras i admin-vyn och visas som text i appen. Det finns
+inget låsgränssnitt, ingen hårdvarukoppling och ingen låslogik.

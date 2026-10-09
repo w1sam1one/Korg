@@ -1,0 +1,28 @@
+name: korgrundan
+description: Korgrundan – vilka papperskorgar som hör till ett läge, var de står och i vilken ordning de ska tömmas.
+publish_to: 'none'
+version: 1.1.0+2  # håll i takt med AppConfig.appVersion i lib/config.dart
+
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^8.2.0
+  latlong2: '>=0.9.1 <0.11.0'
+  http: ^1.5.0
+  hive_ce: ^2.16.0
+  hive_ce_flutter: ^2.3.0
+  flutter_secure_storage: '>=10.0.0 <12.0.0'
+  geolocator: ^14.0.0
+  url_launcher: ^6.3.0
+  uuid: ^4.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: '>=5.0.0 <7.0.0'
+
+flutter:
+  uses-material-design: true

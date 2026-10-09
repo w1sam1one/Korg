@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Korgrundan Admin</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <!-- Inloggning -->
+  <section id="login-view" class="login" hidden>
+    <form id="login-form" class="card login-card" autocomplete="on">
+      <h1>Korgrundan <span class="muted">admin</span></h1>
+      <label>Användarnamn <input name="username" autocomplete="username" required autofocus></label>
+      <label>Lösenord <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary">Logga in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- Huvudvy -->
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <strong class="brand">Korgrundan</strong>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="bins" class="active">Korgar</button>
+        <button role="tab" data-tab="areas">Lägen</button>
+        <button role="tab" data-tab="staff">Personal</button>
+        <button role="tab" data-tab="log">Tömningslogg</button>
+      </nav>
+      <span class="spacer"></span>
+      <span id="who" class="muted"></span>
+      <button id="logout" class="ghost">Logga ut</button>
+    </header>
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <!-- KORGAR -->
+    <main id="tab-bins" class="tab bins-layout">
+      <aside class="sidebar">
+        <div class="row">
+          <select id="bin-filter" aria-label="Visa läge"></select>
+          <button id="new-bin" class="primary">+ Ny korg</button>
+        </div>
+        <input id="bin-search" type="search" placeholder="Sök korg…" aria-label="Sök korg">
+        <p id="bin-count" class="muted small"></p>
+        <ul id="bin-list" class="list"></ul>
+
+        <form id="bin-form" class="card" hidden>
+          <h2 id="bin-form-title">Korg</h2>
+          <p id="place-hint" class="hint" hidden>Klicka i kartan där korgen står.</p>
+          <label>Namn / plats <input name="name" required maxlength="200"></label>
+          <label>Läge <select name="area_id"></select></label>
+          <div class="grid2">
+            <label>Status
+              <select name="status">
+                <option value="ok">OK</option>
+                <option value="snart_full">Snart full</option>
+                <option value="full">Full</option>
+              </select>
+            </label>
+            <label>Låsmetod
+              <input name="lock_method" list="lock-methods" maxlength="50" value="nyckel">
+              <datalist id="lock-methods"><option value="nyckel"><option value="rfid"><option value="olåst"></datalist>
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Latitud <input name="lat" type="number" step="any" required></label>
+            <label>Longitud <input name="lng" type="number" step="any" required></label>
+          </div>
+          <p class="hint">Dra i den markerade korgen på kartan för att korrigera positionen.</p>
+          <p id="bin-meta" class="muted small"></p>
+          <div class="row">
+            <button type="submit" class="primary">Spara</button>
+            <button type="button" id="bin-cancel" class="ghost">Avbryt</button>
+            <span class="spacer"></span>
+            <button type="button" id="bin-delete" class="danger">Ta bort</button>
+          </div>
+        </form>
+      </aside>
+      <div id="map" class="map" aria-label="Karta"></div>
+    </main>
+
+    <!-- LÄGEN -->
+    <main id="tab-areas" class="tab page" hidden>
+      <form id="area-form" class="row card">
+        <input name="name" placeholder="Nytt läge, t.ex. Centrum Väst" required maxlength="120">
+        <button class="primary">Lägg till läge</button>
+      </form>
+      <table class="table">
+        <thead><tr><th>Läge</th><th>Antal korgar</th><th></th></tr></thead>
+        <tbody id="area-rows"></tbody>
+      </table>
+    </main>
+
+    <!-- PERSONAL -->
+    <main id="tab-staff" class="tab page" hidden>
+      <form id="staff-form" class="card">
+        <h2>Ny person</h2>
+        <div class="grid3">
+          <label>Namn <input name="name" required></label>
+          <label>Användarnamn <input name="username" required pattern="[a-z0-9._\-]{2,40}" title="Små bokstäver, siffror, . _ -"></label>
+          <label>Lösenord <input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+          <label>Ordinarie läge <select name="default_area_id"></select></label>
+          <label>Roll
+            <select name="role"><option value="staff">Personal</option><option value="admin">Admin</option></select>
+          </label>
+          <div class="align-end"><button class="primary">Skapa</button></div>
+        </div>
+      </form>
+      <table class="table">
+        <thead><tr><th>Namn</th><th>Användarnamn</th><th>Ordinarie läge</th><th>Roll</th><th>Aktiv</th><th>Nytt lösenord</th><th></th></tr></thead>
+        <tbody id="staff-rows"></tbody>
+      </table>
+    </main>
+
+    <!-- LOGG -->
+    <main id="tab-log" class="tab page" hidden>
+      <form id="log-filter" class="row card wrap">
+        <label>Läge <select name="area_id"></select></label>
+        <label>Personal <select name="staff_id"></select></label>
+        <label>Från <input name="since" type="date"></label>
+        <label>Till och med <input name="until" type="date"></label>
+        <button class="primary">Visa</button>
+        <button type="button" id="log-csv" class="ghost">Exportera CSV</button>
+      </form>
+      <table class="table">
+        <thead><tr><th>Tömd</th><th>Korg</th><th>Läge</th><th>Personal</th><th>Mottagen av servern</th></tr></thead>
+        <tbody id="log-rows"></tbody>
+      </table>
+    </main>
+  </div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

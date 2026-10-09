@@ -1,0 +1,53 @@
+# Körs vid varje push och pull request. Stoppar ändringar som bryter tester,
+# lint, säkerhetsregler eller databasmigreringar.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint och säkerhetsregler (ruff, inkl. bandit-regler)
+        run: ruff check . && ruff format --check .
+      - name: Tester (inkl. kontroll att migreringar matchar modellerna)
+        run: pytest -q
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Slå på när koden formaterats en gång med `dart format lib test` (görs av setup.sh):
+      # - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bygg backend-avbilden
+        run: docker build -t korgrundan-api ./backend

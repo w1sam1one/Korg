@@ -1,0 +1,12 @@
+# OSRM-server för ruttoptimering. Kör ./prepare.sh först.
+# Exponera inte port 5000 mot internet – bara backend behöver nå den.
+services:
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend   # lås gärna till en specifik version/tagg i drift
+    restart: unless-stopped
+    # --max-table-size: tillåt tidsmatriser för stora lägen (standard är 100 punkter)
+    command: osrm-routed --algorithm mld --max-table-size 500 /data/goteborg.osrm
+    volumes:
+      - ./data:/data:ro
+    ports:
+      - "5000:5000"
