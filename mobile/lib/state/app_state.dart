@@ -19,8 +19,7 @@ import '../services/location_service.dart';
 /// Varje händelse har ett UUID, så servern registrerar den bara en gång även om
 /// den skickas flera gånger.
 class AppState extends ChangeNotifier {
-  AppState(this.store)
-      : api = ApiClient(baseUrl: store.getString('server_url') ?? AppConfig.defaultApiUrl);
+  AppState(this.store) : api = ApiClient(baseUrl: store.getString('server_url') ?? AppConfig.defaultApiUrl);
 
   final LocalStore store;
   final ApiClient api;
@@ -98,8 +97,7 @@ class AppState extends ChangeNotifier {
         if (ib != null) return 1;
         return a.name.compareTo(b.name);
       });
-    final done = bins.where(isDone).toList()
-      ..sort((a, b) => b.lastEmptiedAt!.compareTo(a.lastEmptiedAt!));
+    final done = bins.where(isDone).toList()..sort((a, b) => b.lastEmptiedAt!.compareTo(a.lastEmptiedAt!));
     return [...pending, ...done];
   }
 
@@ -395,7 +393,8 @@ class AppState extends ChangeNotifier {
     final b = binById(binId);
     if (b != null && prevJson != null) {
       final p = Bin.fromJson(prevJson);
-      _replaceBin(b.withEmptied(p.lastEmptiedAt, p.lastEmptiedBy, p.lastEmptiedByName).withStatus(p.status, p.statusUpdatedAt));
+      _replaceBin(
+          b.withEmptied(p.lastEmptiedAt, p.lastEmptiedBy, p.lastEmptiedByName).withStatus(p.status, p.statusUpdatedAt));
     }
     await _saveMyEmpties();
     await _saveBins();
@@ -563,11 +562,13 @@ class AppState extends ChangeNotifier {
   // ================================================================ inställningar
   Future<void> setThemeMode(ThemeMode m) async {
     themeMode.value = m;
-    await store.setString('theme_mode', switch (m) {
-      ThemeMode.dark => 'dark',
-      ThemeMode.light => 'light',
-      ThemeMode.system => 'system',
-    });
+    await store.setString(
+        'theme_mode',
+        switch (m) {
+          ThemeMode.dark => 'dark',
+          ThemeMode.light => 'light',
+          ThemeMode.system => 'system',
+        });
   }
 
   static String _today() {

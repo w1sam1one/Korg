@@ -24,14 +24,29 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte
+## Status – vad som är verifierat och inte (senast 2026-10-09)
 
-- Backend: **41 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) är rent och
-  röktestet går igenom.
-- Admin-webben är testad i Chromium under den strikta CSP:n.
-- **Flutter-appen har ALDRIG kompilerats.** Den skrevs utan tillgång till Flutter-SDK:n och är bara
-  syntaxkontrollerad. Räkna med typfel och API-avvikelser i paketen. **Första uppgiften är att få
-  `flutter analyze` och `flutter test` gröna.**
+- Backend: **41 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
+  `ruff format --check` är rena, och röktestet ger 11 godkända mot en lokal server med demodata.
+- Admin-webben är testad i Chromium under den strikta CSP:n (tidigare, inte omtestad 2026-10-09).
+- **Flutter-appens Dart-kod kompilerar** med Flutter 3.47.7 / Dart 3.13.5: `./setup.sh --allow-http`
+  går igenom, `flutter analyze` hittar inga fel, `flutter test` ger **7 gröna tester**, och hela appen
+  från `lib/main.dart` har kompilerats med Flutters kompilator. Inga kodändringar behövdes, bara
+  `dart format`. `patch_platforms.py` är kontrollerad: behörigheter i manifestet, `minSdk 23` och
+  platstexten i Info.plist blir rätt.
+- **Inte verifierat:** inget APK- eller iOS-bygge (Android SDK gick inte att hämta i molnmiljön).
+  Gradle, pluginernas Android/iOS-kod och själva appen i emulator eller på telefon är alltså oprövade.
+- `test/app_state_test.dart` testar `AppState` med en fejkad `LocalStore` (`implements LocalStore`) och
+  en simulerad server (`http.runWithClient` + `MockClient`), utan ändringar i produktionskoden.
+- **Kända fel i offline-synken, bekräftade med tester men INTE rättade** (se punkt 1 nedan):
+  - **F1:** Ångra efter ett förlorat svar försvinner. Servern fick tömningen, men svaret kom aldrig fram.
+    `undoEmptied` stryker då bara händelsen ur kön och skickar inget `undo_empty`. Tömningen räknas och
+    korgen visas som tömd igen. Samma sak efter att appen dödats mitt i en synk.
+  - **F2:** Kön sorteras på telefonens klocka (`createdAt`). Ställs klockan bakåt (NTP när täckningen
+    kommer tillbaka) kan `undo_empty` skickas före sin tömning. Servern svarar `ok` på ett ångra utan
+    mål, och tömningen räknas sedan ändå.
+  - **F3:** Med fler än 100 köade händelser kan ett ångra under pågående synk stryka händelsen ur kön,
+    men `syncNow` skickar den ändå från sin ögonblicksbild.
 
 ## Kommandon
 
@@ -74,17 +89,24 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Få appen att kompilera:** kör `mobile/setup.sh`, rätta allt från `flutter analyze`. Kontrollera
-   särskilt paket-API:erna: flutter_map 8 (`MapOptions`, `CameraFit`, `StrokePattern`), hive_ce,
-   flutter_secure_storage 10/11, geolocator 14 och `AppBarThemeData`/`InputDecorationThemeData` (Flutter 3.35+).
-2. **Enhetstester för `lib/state/app_state.dart`:** lägg `LocalStore` bakom ett interface och testa
-   kön, ångra (även när händelsen är på väg till servern), `_applyPending`, att en ny dag kräver
-   nytt läge och att en trasig händelse inte blockerar kön.
-3. **Manuellt test enligt TESTA.md** (emulator, sedan offline-test på riktig telefon).
-4. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
-5. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
+1. **Rätta synkfelen F1–F3** (väntar på OK), med ett regressionstest per fel i `test/app_state_test.dart`:
+   - F1 och F3: `undoEmptied` skickar alltid `undo_empty` och låter tömningen ligga kvar i kön, i stället
+     för att stryka den lokalt. `_sendChunk` hoppar över händelser som inte längre finns i kön.
+   - F2: ett löpnummer per händelse (sparas i Hive) i stället för `createdAt` för ordningen, eller att
+     servern sparar ett ångra vars mål saknas (kräver tabell och migrering).
+2. **Lås serveradressen i skarpa byggen:** med `ALLOW_SERVER_CHANGE=false` används ändå en sparad
+   `server_url` från ett tidigare testbygge (`AppState`-konstruktorn och `LoginScreen`). Fältet är dolt,
+   så personalen ser inte vart lösenordet skickas.
+3. **Bygg APK på en dator med Android SDK** (`flutter build apk --debug`) och gör det **manuella testet
+   enligt TESTA.md** avsnitt 5–6 (emulator, sedan offline-test på riktig telefon).
+4. **Fler `AppState`-tester:** ny dag kräver nytt läge, `_applyPending`, att en trasig händelse
+   (400/422) inte blockerar kön, och att ett gammalt `refreshBins`-svar inte skriver över en nyss synkad tömning.
+5. **Slå på `dart format`-kontrollen i CI** (raden är bortkommenterad i `.github/workflows/ci.yml`;
+   koden är nu formaterad).
+6. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
+7. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
    brandväggsregler (OSRM bara nåbar från backend), säkerhetskopiering.
-6. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
+8. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
    att hämta allt var 30:e sekund, roll `sensor` för AI-kameror, och RFID-fasen (se UTVECKLING.md).
 
 ## Dubbelkolla extra noga

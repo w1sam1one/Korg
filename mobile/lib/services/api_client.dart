@@ -116,16 +116,16 @@ class ApiClient {
 
   // ---------------------------------------------------------------- endpoints
   Future<({String token, Staff staff})> login(String username, String password) async {
-    final j = await _send('POST', '/api/auth/login',
-        body: {'username': username.trim().toLowerCase(), 'password': password}) as Map<String, dynamic>;
+    final j =
+        await _send('POST', '/api/auth/login', body: {'username': username.trim().toLowerCase(), 'password': password})
+            as Map<String, dynamic>;
     return (
       token: j['access_token'] as String,
       staff: Staff.fromJson(j['staff'] as Map<String, dynamic>),
     );
   }
 
-  Future<Staff> me() async =>
-      Staff.fromJson(await _send('GET', '/api/me') as Map<String, dynamic>);
+  Future<Staff> me() async => Staff.fromJson(await _send('GET', '/api/me') as Map<String, dynamic>);
 
   Future<List<Area>> areas() async {
     final list = await _send('GET', '/api/areas') as List;

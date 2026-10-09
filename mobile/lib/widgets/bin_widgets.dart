@@ -221,7 +221,8 @@ class BinSheet extends StatelessWidget {
           Row(
             children: [
               for (final st in BinStatus.values) ...[
-                Expanded(child: _StatusButton(status: st, selected: bin.status == st, onTap: () => s.reportStatus(bin, st))),
+                Expanded(
+                    child: _StatusButton(status: st, selected: bin.status == st, onTap: () => s.reportStatus(bin, st))),
                 if (st != BinStatus.values.last) const SizedBox(width: 8),
               ],
             ],
