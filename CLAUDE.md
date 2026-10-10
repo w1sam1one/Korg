@@ -24,7 +24,7 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte (senast 2026-10-09)
+## Status – vad som är verifierat och inte (senast 2026-10-10)
 
 - Backend: **42 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
   `ruff format --check` är rena, och röktestet ger 11 godkända mot en lokal server med demodata.
