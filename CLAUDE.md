@@ -26,9 +26,12 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 
 ## Status – vad som är verifierat och inte (senast 2026-10-09)
 
-- Backend: **41 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
+- Backend: **42 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
   `ruff format --check` är rena, och röktestet ger 11 godkända mot en lokal server med demodata.
-- Admin-webben är testad i Chromium under den strikta CSP:n (tidigare, inte omtestad 2026-10-09).
+- Admin-webben är testad i Chromium under den strikta CSP:n. 2026-10-10: kartan var tom (OSM svarade 403
+  eftersom `Referrer-Policy: no-referrer` tog bort Referer). Kartlagret skickar nu bara ursprunget
+  (`referrerPolicy: 'strict-origin'`), kontrollerat i Chromium. Svaret från den riktiga OSM-servern är
+  inte kontrollerat härifrån (molnmiljön når inte OSM).
 - **Flutter-appens Dart-kod kompilerar** med Flutter 3.47.7 / Dart 3.13.5: `./setup.sh --allow-http`
   går igenom, `flutter analyze` hittar inga fel, `flutter test` ger **7 gröna tester**, och hela appen
   från `lib/main.dart` har kompilerats med Flutters kompilator. Inga kodändringar behövdes, bara
