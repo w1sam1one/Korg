@@ -218,7 +218,8 @@ class _NextCard extends StatelessWidget {
       content = const Row(children: [
         Icon(Icons.task_alt, size: 36, color: kOk),
         SizedBox(width: 12),
-        Expanded(child: Text('Alla korgar i läget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+        Expanded(
+            child: Text('Alla korgar i läget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
       ]);
     } else if (next == null) {
       content = Text('${total - done} korgar kvar. Tryck OPTIMERA RUTT för ett förslag på ordning.',
@@ -239,7 +240,8 @@ class _NextCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('NÄSTA', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                        const Text('NÄSTA',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 1)),
                         Text(b.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

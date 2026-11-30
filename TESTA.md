@@ -23,7 +23,7 @@ Testa i den här ordningen. Varje steg bygger på det förra, och de första ste
 cd korgrundan/backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q          # 41 tester
+pytest -q          # 42 tester
 ruff check .       # kodfel + säkerhetsregler (bandit)
 ```
 
@@ -92,8 +92,9 @@ cd korgrundan/mobile
 flutter run --dart-define=API_URL=http://10.0.2.2:8000
 ```
 
-> Hittar `flutter analyze` fel? Börja där. Dart-koden har syntaxkontrollerats men inte
-> kompilerats, så det här är första gången den byggs på riktigt.
+> `flutter analyze` och `flutter test` ska vara gröna innan du går vidare. Själva APK-bygget
+> (Gradle och pluginernas Android-kod) är inte provat ännu, så räkna med att något kan behöva
+> rättas första gången. Bocka av det du testar i **TESTA-CHECKLISTA.md**.
 
 Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Brunnsparken Göteborg" → *Set location*.
 
