@@ -116,8 +116,10 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
    aldrig ligga i git (repot är publikt); använd GitHub Secrets eller bygg lokalt.
 5. **Kartan:** Wisam vill ha en tydlig, aktuell och gratis karta. Appen använder OSM:s publika kartserver
    via `TILE_URL`. Välj kartstil och leverantör (se förslaget i pull requesten) som ett eget steg.
-6. **Dependabot:** åtta öppna PR:er. Rör dem inte utan att Wisam ber om det. Python 3.15 i Docker och de nya
-   huvudversionerna av GitHub-actions behöver testas först.
+6. **Dependabot:** #1, #2, #4, #5, #6, #7 och #8 är mergade 2026-11-30 (Wisam gav OK), alla med grön CI mot
+   nya main. Docker-avbilden kör nu Python 3.15 (testat lokalt på 3.15.0b4: 42 pytest och röktestet gröna),
+   medan CI-jobbet `backend` fortfarande kör 3.12. **#3 (setup-python 5 → 7) är inte mergad:** den krockar
+   med #1 i `ci.yml` och behöver uppdateras av Dependabot. Höj gärna Python i CI till 3.15 samtidigt.
 7. **Byt till paketet `material_ui`** (Flutter 3.50 har märkt `package:flutter/material.dart` som föråldrad).
    Inte bråttom, men görs innan importen tas bort i en senare Flutter-version.
 8. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
