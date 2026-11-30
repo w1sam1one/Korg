@@ -68,7 +68,10 @@ class LocalRouter {
     }
 
     final offset = start != null ? 1 : 0;
-    return [for (final i in o) if (i >= offset) bins[i - offset].id];
+    return [
+      for (final i in o)
+        if (i >= offset) bins[i - offset].id
+    ];
   }
 
   static RoutePlan plan(List<Bin> bins, LatLng? start) {

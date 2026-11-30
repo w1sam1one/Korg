@@ -236,6 +236,15 @@ class PendingOp {
   final Map<String, dynamic>? prevBin;
   final DateTime createdAt;
 
+  /// Löpnummer i kön. Bestämmer i vilken ordning händelserna skickas. Telefonens
+  /// klocka duger inte till det: den kan ställas bakåt, och då skulle ett ångra
+  /// kunna skickas före sin tömning. 0 = köad av en äldre appversion.
+  final int seq;
+
+  /// Har appen försökt skicka händelsen minst en gång? Då kan den ha nått servern
+  /// även om inget svar kom tillbaka, och den får inte bara strykas ur kön.
+  final bool sent;
+
   const PendingOp({
     required this.id,
     required this.type,
@@ -246,7 +255,30 @@ class PendingOp {
     this.status,
     this.targetId,
     this.prevBin,
+    this.seq = 0,
+    this.sent = false,
   });
+
+  PendingOp copyWith({int? seq, bool? sent}) => PendingOp(
+        id: id,
+        type: type,
+        staffId: staffId,
+        at: at,
+        createdAt: createdAt,
+        binId: binId,
+        status: status,
+        targetId: targetId,
+        prevBin: prevBin,
+        seq: seq ?? this.seq,
+        sent: sent ?? this.sent,
+      );
+
+  /// Köns ordning: löpnummer först. Händelser från äldre appversioner (utan
+  /// löpnummer) hamnar först och sorteras sinsemellan på tiden de skapades.
+  static int compareQueueOrder(PendingOp a, PendingOp b) {
+    final c = a.seq.compareTo(b.seq);
+    return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
+  }
 
   factory PendingOp.fromJson(Map<String, dynamic> j) => PendingOp(
         id: j['id'] as String,
@@ -258,6 +290,9 @@ class PendingOp {
         targetId: j['target_id'] as String?,
         prevBin: (j['prev_bin'] as Map?)?.cast<String, dynamic>(),
         createdAt: DateTime.parse(j['created_at'] as String),
+        seq: j['seq'] as int? ?? 0,
+        // Saknas uppgiften (äldre appversion) vet vi inte – räkna med att den kan ha skickats.
+        sent: j['sent'] as bool? ?? true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -270,6 +305,8 @@ class PendingOp {
         'target_id': targetId,
         'prev_bin': prevBin,
         'created_at': createdAt.toUtc().toIso8601String(),
+        'seq': seq,
+        'sent': sent,
       };
 
   /// Det som skickas till /api/sync.
