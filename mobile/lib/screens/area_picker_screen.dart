@@ -69,7 +69,8 @@ class _AreaPickerScreenState extends State<AreaPickerScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text('Hej ${me?.name.split(' ').first ?? ''}!', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+              Text('Hej ${me?.name.split(' ').first ?? ''}!',
+                  style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 16),
               if (mine != null) ...[
                 Text('Ditt ordinarie läge', style: t.titleMedium),
