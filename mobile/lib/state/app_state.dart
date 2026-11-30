@@ -19,9 +19,13 @@ import '../services/location_service.dart';
 /// Varje händelse har ett UUID, så servern registrerar den bara en gång även om
 /// den skickas flera gånger.
 class AppState extends ChangeNotifier {
-  AppState(this.store) : api = ApiClient(baseUrl: store.getString('server_url') ?? AppConfig.defaultApiUrl);
+  /// [now] finns för testerna, som behöver kunna ställa om klockan.
+  AppState(this.store, {DateTime Function()? now})
+      : _now = now ?? DateTime.now,
+        api = ApiClient(baseUrl: store.getString('server_url') ?? AppConfig.defaultApiUrl);
 
   final LocalStore store;
+  final DateTime Function() _now;
   final ApiClient api;
   final Uuid _uuid = const Uuid();
   final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
@@ -48,6 +52,7 @@ class AppState extends ChangeNotifier {
   /// Mina tömningar i denna runda: opId -> {bin_id, at, prev}. Används för "Ångra".
   Map<String, Map<String, dynamic>> _myEmpties = {};
   final Set<String> _inFlight = {};
+  int _lastSeq = 0;
   Timer? _timer;
 
   // ================================================================ getters
@@ -70,7 +75,7 @@ class AppState extends ChangeNotifier {
 
   /// Rundan börjar vid midnatt, eller när personalen trycker "Starta ny runda".
   DateTime get roundStart {
-    final n = DateTime.now();
+    final n = _now();
     final midnight = DateTime(n.year, n.month, n.day);
     final manual = _manualRoundStart;
     return manual != null && manual.isAfter(midnight) ? manual : midnight;
@@ -342,10 +347,20 @@ class AppState extends ChangeNotifier {
   }
 
   // ================================================================ händelser
+  /// Lägger en händelse sist i kön. Löpnumret sparas med händelsen (Hive) och är
+  /// alltid högre än alla som redan ligger i kön, oavsett vad telefonens klocka visar.
+  Future<void> _enqueue(PendingOp op) {
+    for (final o in store.pendingOps()) {
+      if (o.seq > _lastSeq) _lastSeq = o.seq;
+    }
+    _lastSeq++;
+    return store.addOp(op.copyWith(seq: _lastSeq));
+  }
+
   /// Markerar korgen som tömd. Returnerar händelsens id (för "Ångra").
   Future<String> markEmptied(Bin b) async {
     final me = staff!;
-    final now = DateTime.now().toUtc();
+    final now = _now().toUtc();
     final op = PendingOp(
       id: _uuid.v4(),
       type: 'empty',
@@ -355,7 +370,7 @@ class AppState extends ChangeNotifier {
       createdAt: now,
       prevBin: b.toJson(),
     );
-    await store.addOp(op);
+    await _enqueue(op);
     _replaceBin(_applyEmpty(b, now));
     _myEmpties[op.id] = {'bin_id': b.id, 'at': now.toIso8601String(), 'prev': b.toJson()};
     await _saveMyEmpties();
@@ -373,13 +388,17 @@ class AppState extends ChangeNotifier {
     final prevJson = (queued?.prevBin ?? info?['prev']) as Map<String, dynamic>?;
     final binId = queued?.binId ?? info?['bin_id'] as int?;
 
-    if (queued != null && !_inFlight.contains(opId)) {
-      // Inte skickad än – stryk den bara ur kön.
+    // Tömningen kan ha nått servern om den är kvitterad (borta ur kön), på väg just
+    // nu, eller om appen någon gång försökt skicka den – även om svaret aldrig kom.
+    final mayHaveReachedServer = queued == null || queued.sent || _inFlight.contains(opId);
+    if (!mayHaveReachedServer) {
+      // Aldrig skickad – stryk den bara ur kön. _sendChunk hoppar över den.
       await store.removeOp(opId);
     } else {
-      // Redan skickad (eller på väg) – köa en ångra-händelse.
-      final now = DateTime.now().toUtc();
-      await store.addOp(PendingOp(
+      // Köa ett ångra. Tömningen ligger kvar i kön (om den inte är kvitterad) och
+      // skickas före sitt ångra, så servern får båda i rätt ordning.
+      final now = _now().toUtc();
+      await _enqueue(PendingOp(
         id: _uuid.v4(),
         type: 'undo_empty',
         staffId: me.id,
@@ -404,8 +423,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> reportStatus(Bin b, BinStatus status) async {
     final me = staff!;
-    final now = DateTime.now().toUtc();
-    await store.addOp(PendingOp(
+    final now = _now().toUtc();
+    await _enqueue(PendingOp(
       id: _uuid.v4(),
       type: 'status',
       staffId: me.id,
@@ -421,7 +440,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> startNewRound() async {
-    _manualRoundStart = DateTime.now();
+    _manualRoundStart = _now();
     await store.setString('round_start', _manualRoundStart!.toIso8601String());
     _myEmpties = {};
     await _saveMyEmpties();
@@ -451,7 +470,7 @@ class AppState extends ChangeNotifier {
       }
       online = true;
       authExpired = false;
-      lastSyncAt = DateTime.now();
+      lastSyncAt = _now();
       if (refresh) await refreshBins();
     } on ApiException catch (e) {
       _handleError(e);
@@ -464,14 +483,37 @@ class AppState extends ChangeNotifier {
   /// Skickar en grupp köade händelser. Underkänner servern hela gruppen
   /// (t.ex. för att en händelse är trasig) skickas de en och en, så att en
   /// enda dålig händelse aldrig kan blockera kön för alltid.
-  Future<void> _sendChunk(List<PendingOp> chunk) async {
+  Future<void> _sendChunk(List<PendingOp> snapshot) async {
+    // Hoppa över händelser som strukits ur kön sedan synken började (ångrade innan
+    // de hann skickas). Inget await mellan kontrollen och _inFlight, så ett ångra
+    // kan inte smita emellan.
+    final chunk = <PendingOp>[
+      for (final o in snapshot)
+        if (store.getOp(o.id) != null) o,
+    ];
+    if (chunk.isEmpty) return;
     final ids = chunk.map((o) => o.id).toList();
     _inFlight.addAll(ids);
     try {
+      // Spara att händelserna skickats INNAN anropet. Dödas appen eller försvinner
+      // svaret vet vi efteråt att de kan ha nått servern.
+      for (final o in chunk) {
+        final cur = store.getOp(o.id);
+        if (cur != null && !cur.sent) await store.addOp(cur.copyWith(sent: true));
+      }
       final results = await api.sync(chunk.map((o) => o.toApi()).toList());
+      // Händelser som servern inte sparade men som ska skickas igen.
+      final retry = <String>{
+        for (final r in results)
+          if (r['ok'] != true && r['permanent'] != true) r['id'] as String,
+      };
+      final targets = {for (final o in chunk) o.id: o.targetId};
       for (final r in results) {
         final id = r['id'] as String;
         if (r['ok'] == true) {
+          // Ett ångra vars tömning måste skickas igen ligger kvar, annars skulle
+          // tömningen räknas när den väl sparas.
+          if (retry.contains(targets[id])) continue;
           await store.removeOp(id);
         } else if (r['permanent'] == true) {
           await store.removeOp(id);
@@ -571,8 +613,8 @@ class AppState extends ChangeNotifier {
         });
   }
 
-  static String _today() {
-    final n = DateTime.now();
+  String _today() {
+    final n = _now();
     return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
   }
 }
