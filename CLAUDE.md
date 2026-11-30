@@ -54,15 +54,16 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
   även om en annan adress är sparad eller skickas in vid inloggningen. Testat i `app_state_test.dart`.
 - Appens synkkod är dessutom körd mot den riktiga backend-servern lokalt (inloggning, tömning, ångra,
   tömning och ångra i samma anrop) med ett tillfälligt test. Det gick igenom.
+- **APK byggs** (2026-11-30): CI-jobbet `apk` bygger ett debug-APK med senaste stabila Flutter och laddar upp
+  det som artefakten `korgrundan-debug-apk` (Actions → körningen → Artifacts). Wisam har också byggt APK:n på
+  sin egen dator. CI är grön i alla fyra jobben (`backend`, `mobile`, `docker`, `apk`), inklusive `dart format`.
+- **Repot är publikt** sedan 2026-11-30. Hela historiken är genomsökt efter hemligheter: inga hittade (bara
+  testlösenord och demolösenordet). APK-artefakten är också publik och är ett testbygge (tillåter http och
+  byte av serveradress). Använd den aldrig i skarp drift, och kör aldrig `DEMO_SEED=1` på en server som nås utifrån.
 - **Inte verifierat:**
-  - **Inget APK är byggt och appen har aldrig körts i emulator eller på telefon.** Molnmiljön når inte
-    Android SDK (`dl.google.com` är spärrad) och saknar KVM för emulator. Gradle, pluginernas
-    Android/iOS-kod och hela gränssnittet är alltså oprövade. TESTA.md avsnitt 5–6 är inte gjorda.
+  - **Appen är inte genomgången i emulator eller på telefon av Claude.** Molnmiljön har ingen emulator.
+    TESTA.md avsnitt 5–6 görs av Wisam, se **TESTA-CHECKLISTA.md**. Resultatet är inte rapporterat än.
   - **iOS** är inte byggt (kräver Mac med Xcode). Bara Info.plist är kontrollerad.
-  - **CI på GitHub körs inte just nu:** jobben startar inte på grund av ett betalningsfel eller en
-    utgiftsgräns på GitHub-kontot (Billing & plans). Den nya `dart format`-kontrollen har därför inte
-    körts i CI.
-  - Det som måste testas för hand står i **TESTA-CHECKLISTA.md**.
 
 ## Kommandon
 
@@ -105,14 +106,14 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Bygg APK på en dator med Android SDK** (`flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000`),
-   starta i emulatorn och gå igenom **TESTA.md avsnitt 5**. Rätta det som Gradle eller pluginerna klagar på.
-   Alternativ: ett CI-jobb som bygger APK:n på GitHub (kräver att betalningen på GitHub-kontot är löst).
+1. **Gå igenom TESTA.md avsnitt 5 i emulatorn** med APK:n från CI eller ett eget bygge, och rätta det som
+   inte stämmer i gränssnittet.
 2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya
    fallen för F1–F3), låst serveradress och fälttest med handskar.
 3. **iPhone:** bygg på en Mac med Xcode och gör avsnitt B i TESTA-CHECKLISTA.md. Appen ska fungera på både
    Android och iPhone.
-4. **Lös betalningen för GitHub Actions** så att CI körs igen, och kontrollera att alla tre jobben blir gröna.
+4. **Skarpt bygge:** signerat release-APK med `ALLOW_SERVER_CHANGE=false` och https. Signeringsnyckeln får
+   aldrig ligga i git (repot är publikt); använd GitHub Secrets eller bygg lokalt.
 5. **Kartan:** Wisam vill ha en tydlig, aktuell och gratis karta. Appen använder OSM:s publika kartserver
    via `TILE_URL`. Välj kartstil och leverantör (se förslaget i pull requesten) som ett eget steg.
 6. **Dependabot:** åtta öppna PR:er. Rör dem inte utan att Wisam ber om det. Python 3.15 i Docker och de nya
