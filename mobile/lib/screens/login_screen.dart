@@ -83,7 +83,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (!widget.reauth) ...[
                   Icon(Icons.delete_outline, size: 72, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(height: 8),
-                  Text('Korgrundan', textAlign: TextAlign.center, style: t.headlineLarge?.copyWith(fontWeight: FontWeight.w900)),
+                  Text('Korgrundan',
+                      textAlign: TextAlign.center, style: t.headlineLarge?.copyWith(fontWeight: FontWeight.w900)),
                   const SizedBox(height: 32),
                 ],
                 TextField(
@@ -130,7 +131,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     liveRegion: true,
                     child: Text(
                       _error!,
-                      style: TextStyle(fontSize: 18, color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                          fontSize: 18, color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],

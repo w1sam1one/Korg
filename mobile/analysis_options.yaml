@@ -8,3 +8,8 @@ linter:
 # Radlängd för `dart format` (Dart 3.7+)
 formatter:
   page_width: 120
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**

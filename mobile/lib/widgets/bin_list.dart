@@ -95,7 +95,8 @@ class _BinRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (isNext)
-                        const Text('NÄSTA', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                        const Text('NÄSTA',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: 1)),
                       Text(bin.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
                       Wrap(
