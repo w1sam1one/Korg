@@ -34,7 +34,10 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
   inte kontrollerat från molnmiljön (den når inte OSM).
 - **Flutter-appen, version 1.2.0:** `./setup.sh --allow-http`, `flutter analyze` (inga fel),
   `dart format --set-exit-if-changed` och `flutter test` (**20 gröna tester**) går igenom med
-  Flutter 3.47.7 / Dart 3.13.5. `patch_platforms.py` är kontrollerad: behörigheter i manifestet,
+  Flutter 3.47.7 / Dart 3.13.5. Med senaste stabila (Flutter 3.50.1 / Dart 3.14.0) är format och de 20
+  testerna också gröna, men `flutter analyze` ger 11 upplysningar: `package:flutter/material.dart` är
+  föråldrad och ska bytas mot paketet `material_ui`. CI kör därför `flutter analyze --no-fatal-infos`
+  (som `setup.sh`). `patch_platforms.py` är kontrollerad: behörigheter i manifestet,
   `minSdk 23`, platstexten och `NSAllowsLocalNetworking` i Info.plist blir rätt.
 - **Synkfelen F1–F3 är rättade** (2026-11-30), med ett test per fel som var rött före rättningen:
   - Kön ordnas med ett löpnummer per händelse (`PendingOp.seq`, sparat i Hive), inte telefonens klocka.
@@ -114,10 +117,12 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
    via `TILE_URL`. Välj kartstil och leverantör (se förslaget i pull requesten) som ett eget steg.
 6. **Dependabot:** åtta öppna PR:er. Rör dem inte utan att Wisam ber om det. Python 3.15 i Docker och de nya
    huvudversionerna av GitHub-actions behöver testas först.
-7. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
-8. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
+7. **Byt till paketet `material_ui`** (Flutter 3.50 har märkt `package:flutter/material.dart` som föråldrad).
+   Inte bråttom, men görs innan importen tas bort i en senare Flutter-version.
+8. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
+9. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
    brandväggsregler (OSRM bara nåbar från backend), säkerhetskopiering.
-9. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
+10. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
    att hämta allt var 30:e sekund, roll `sensor` för AI-kameror, och RFID-fasen (se UTVECKLING.md).
 
 ## Dubbelkolla extra noga

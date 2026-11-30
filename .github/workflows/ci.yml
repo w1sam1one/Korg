@@ -42,7 +42,9 @@ jobs:
       - run: flutter pub get
       - name: Formatering (kör `dart format lib test` lokalt om detta fäller)
         run: dart format --output=none --set-exit-if-changed lib test
-      - run: flutter analyze
+      # Samma som setup.sh: fel och varningar fäller, upplysningar (info) gör det inte.
+      # Flutter 3.50 märker package:flutter/material.dart som föråldrad (info) – se CLAUDE.md.
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
   docker:
