@@ -40,8 +40,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      # Slå på när koden formaterats en gång med `dart format lib test` (görs av setup.sh):
-      # - run: dart format --output=none --set-exit-if-changed lib test
+      - name: Formatering (kör `dart format lib test` lokalt om detta fäller)
+        run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
 
