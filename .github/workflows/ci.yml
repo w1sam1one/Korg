@@ -70,8 +70,12 @@ jobs:
           flutter create --org se.korgrundan --project-name korgrundan --platforms=android .
           python3 tool/patch_platforms.py --allow-http
           flutter pub get
+      # Bygget laddar ner Gradle-plugin och Android NDK (cirka 700 MB) varje gång. Nedladdningen
+      # bryts ibland, så ett misslyckat bygge provas en gång till innan jobbet fäller.
       - name: Bygg debug-APK
-        run: flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000
+        run: |
+          build() { flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000; }
+          build || { echo "Bygget misslyckades, provar en gång till"; sleep 20; build; }
       - uses: actions/upload-artifact@v4
         with:
           name: korgrundan-debug-apk
