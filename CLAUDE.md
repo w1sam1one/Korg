@@ -24,32 +24,42 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte (senast 2026-10-10)
+## Status – vad som är verifierat och inte (senast 2026-11-30)
 
 - Backend: **42 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
-  `ruff format --check` är rena, och röktestet ger 11 godkända mot en lokal server med demodata.
-- Admin-webben är testad i Chromium under den strikta CSP:n. 2026-10-10: kartan var tom (OSM svarade 403
-  eftersom `Referrer-Policy: no-referrer` tog bort Referer). Kartlagret skickar nu bara ursprunget
-  (`referrerPolicy: 'strict-origin'`), kontrollerat i Chromium. Svaret från den riktiga OSM-servern är
-  inte kontrollerat härifrån (molnmiljön når inte OSM).
-- **Flutter-appens Dart-kod kompilerar** med Flutter 3.47.7 / Dart 3.13.5: `./setup.sh --allow-http`
-  går igenom, `flutter analyze` hittar inga fel, `flutter test` ger **7 gröna tester**, och hela appen
-  från `lib/main.dart` har kompilerats med Flutters kompilator. Inga kodändringar behövdes, bara
-  `dart format`. `patch_platforms.py` är kontrollerad: behörigheter i manifestet, `minSdk 23` och
-  platstexten i Info.plist blir rätt.
-- **Inte verifierat:** inget APK- eller iOS-bygge (Android SDK gick inte att hämta i molnmiljön).
-  Gradle, pluginernas Android/iOS-kod och själva appen i emulator eller på telefon är alltså oprövade.
-- `test/app_state_test.dart` testar `AppState` med en fejkad `LocalStore` (`implements LocalStore`) och
-  en simulerad server (`http.runWithClient` + `MockClient`), utan ändringar i produktionskoden.
-- **Kända fel i offline-synken, bekräftade med tester men INTE rättade** (se punkt 1 nedan):
-  - **F1:** Ångra efter ett förlorat svar försvinner. Servern fick tömningen, men svaret kom aldrig fram.
-    `undoEmptied` stryker då bara händelsen ur kön och skickar inget `undo_empty`. Tömningen räknas och
-    korgen visas som tömd igen. Samma sak efter att appen dödats mitt i en synk.
-  - **F2:** Kön sorteras på telefonens klocka (`createdAt`). Ställs klockan bakåt (NTP när täckningen
-    kommer tillbaka) kan `undo_empty` skickas före sin tömning. Servern svarar `ok` på ett ångra utan
-    mål, och tömningen räknas sedan ändå.
-  - **F3:** Med fler än 100 köade händelser kan ett ångra under pågående synk stryka händelsen ur kön,
-    men `syncNow` skickar den ändå från sin ögonblicksbild.
+  `ruff format --check` är rena. Röktestet mot en lokal server med demodata ger 10 godkända och
+  1 varning (att `/docs` är påslagen, vilket den ska vara i testläget).
+- Admin-webben är testad i Chromium under den strikta CSP:n (2026-10-10). Kartlagret skickar bara
+  ursprunget som Referer (`referrerPolicy: 'strict-origin'`). Svaret från den riktiga OSM-servern är
+  inte kontrollerat från molnmiljön (den når inte OSM).
+- **Flutter-appen, version 1.2.0:** `./setup.sh --allow-http`, `flutter analyze` (inga fel),
+  `dart format --set-exit-if-changed` och `flutter test` (**20 gröna tester**) går igenom med
+  Flutter 3.47.7 / Dart 3.13.5. `patch_platforms.py` är kontrollerad: behörigheter i manifestet,
+  `minSdk 23`, platstexten och `NSAllowsLocalNetworking` i Info.plist blir rätt.
+- **Synkfelen F1–F3 är rättade** (2026-11-30), med ett test per fel som var rött före rättningen:
+  - Kön ordnas med ett löpnummer per händelse (`PendingOp.seq`, sparat i Hive), inte telefonens klocka.
+  - Innan en händelse skickas sparas `sent = true`. `undoEmptied` stryker bara en tömning som aldrig
+    skickats. Annars köas `undo_empty` och tömningen ligger kvar i kön.
+  - `_sendChunk` hoppar över händelser som strukits ur kön, och ett ångra ligger kvar om servern ber
+    appen skicka tömningen igen.
+  - Följd att känna till: ångrar man offline efter ett misslyckat sändningsförsök skickas både tömning
+    och ångra. I loggen står tömningen som ångrad (räknas inte, döljs som standard).
+  - Servern (databas och idempotensregler) är oförändrad.
+- **F4, hittat av de nya testerna och rättat:** ett gammalt svar på korglistan kunde dölja en nyss
+  kvitterad tömning tills nästa hämtning. `refreshBins` hämtar nu om när en händelse kvitterats under väntan.
+- **Serveradressen är låst** med `ALLOW_SERVER_CHANGE=false`: appen använder alltid `API_URL` från bygget,
+  även om en annan adress är sparad eller skickas in vid inloggningen. Testat i `app_state_test.dart`.
+- Appens synkkod är dessutom körd mot den riktiga backend-servern lokalt (inloggning, tömning, ångra,
+  tömning och ångra i samma anrop) med ett tillfälligt test. Det gick igenom.
+- **Inte verifierat:**
+  - **Inget APK är byggt och appen har aldrig körts i emulator eller på telefon.** Molnmiljön når inte
+    Android SDK (`dl.google.com` är spärrad) och saknar KVM för emulator. Gradle, pluginernas
+    Android/iOS-kod och hela gränssnittet är alltså oprövade. TESTA.md avsnitt 5–6 är inte gjorda.
+  - **iOS** är inte byggt (kräver Mac med Xcode). Bara Info.plist är kontrollerad.
+  - **CI på GitHub körs inte just nu:** jobben startar inte på grund av ett betalningsfel eller en
+    utgiftsgräns på GitHub-kontot (Billing & plans). Den nya `dart format`-kontrollen har därför inte
+    körts i CI.
+  - Det som måste testas för hand står i **TESTA-CHECKLISTA.md**.
 
 ## Kommandon
 
@@ -92,24 +102,22 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Rätta synkfelen F1–F3** (väntar på OK), med ett regressionstest per fel i `test/app_state_test.dart`:
-   - F1 och F3: `undoEmptied` skickar alltid `undo_empty` och låter tömningen ligga kvar i kön, i stället
-     för att stryka den lokalt. `_sendChunk` hoppar över händelser som inte längre finns i kön.
-   - F2: ett löpnummer per händelse (sparas i Hive) i stället för `createdAt` för ordningen, eller att
-     servern sparar ett ångra vars mål saknas (kräver tabell och migrering).
-2. **Lås serveradressen i skarpa byggen:** med `ALLOW_SERVER_CHANGE=false` används ändå en sparad
-   `server_url` från ett tidigare testbygge (`AppState`-konstruktorn och `LoginScreen`). Fältet är dolt,
-   så personalen ser inte vart lösenordet skickas.
-3. **Bygg APK på en dator med Android SDK** (`flutter build apk --debug`) och gör det **manuella testet
-   enligt TESTA.md** avsnitt 5–6 (emulator, sedan offline-test på riktig telefon).
-4. **Fler `AppState`-tester:** ny dag kräver nytt läge, `_applyPending`, att en trasig händelse
-   (400/422) inte blockerar kön, och att ett gammalt `refreshBins`-svar inte skriver över en nyss synkad tömning.
-5. **Slå på `dart format`-kontrollen i CI** (raden är bortkommenterad i `.github/workflows/ci.yml`;
-   koden är nu formaterad).
-6. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
-7. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
+1. **Bygg APK på en dator med Android SDK** (`flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000`),
+   starta i emulatorn och gå igenom **TESTA.md avsnitt 5**. Rätta det som Gradle eller pluginerna klagar på.
+   Alternativ: ett CI-jobb som bygger APK:n på GitHub (kräver att betalningen på GitHub-kontot är löst).
+2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya
+   fallen för F1–F3), låst serveradress och fälttest med handskar.
+3. **iPhone:** bygg på en Mac med Xcode och gör avsnitt B i TESTA-CHECKLISTA.md. Appen ska fungera på både
+   Android och iPhone.
+4. **Lös betalningen för GitHub Actions** så att CI körs igen, och kontrollera att alla tre jobben blir gröna.
+5. **Kartan:** Wisam vill ha en tydlig, aktuell och gratis karta. Appen använder OSM:s publika kartserver
+   via `TILE_URL`. Välj kartstil och leverantör (se förslaget i pull requesten) som ett eget steg.
+6. **Dependabot:** åtta öppna PR:er. Rör dem inte utan att Wisam ber om det. Python 3.15 i Docker och de nya
+   huvudversionerna av GitHub-actions behöver testas först.
+7. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
+8. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
    brandväggsregler (OSRM bara nåbar från backend), säkerhetskopiering.
-8. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
+9. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
    att hämta allt var 30:e sekund, roll `sensor` för AI-kameror, och RFID-fasen (se UTVECKLING.md).
 
 ## Dubbelkolla extra noga

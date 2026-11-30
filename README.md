@@ -120,7 +120,8 @@ flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se 
 `setup.sh` skapar `android/` och `ios/` och lägger sedan in internet- och platsbehörighet,
 `minSdk 23` (krävs av säker lagring) och iOS-texten för platsåtkomst. I testbyggen kan
 serveradressen ändras under *Serverinställning* på inloggningsskärmen. I skarpa byggen tas
-fältet bort med `ALLOW_SERVER_CHANGE=false`.
+fältet bort med `ALLOW_SERVER_CHANGE=false`. Appen använder då alltid `API_URL` från bygget och
+struntar i en adress som sparats av ett tidigare testbygge.
 
 **Flöde i appen**
 
