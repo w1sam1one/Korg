@@ -77,6 +77,13 @@ class FakeServer {
   /// Nästa tömning svarar "försök igen" (som vid en konflikt i databasen) utan att sparas.
   bool failNextEmpty = false;
 
+  /// Ett anrop som innehåller en händelse för den här korgen underkänns helt (422),
+  /// som när servern inte kan tolka en händelse.
+  int? rejectBinId;
+
+  /// Håller kvar svaret på korglistan. Svaret visar läget när frågan kom in.
+  Completer<void>? binsGate;
+
   int countedFor(int binId) => emptyings.values.where((e) => e['bin_id'] == binId && e['undone'] == false).length;
 
   Map<String, dynamic> _bin(int id) {
@@ -114,13 +121,19 @@ class FakeServer {
         ];
       case '/api/areas/1/bins':
         body = [_bin(1), _bin(2)];
+        final bg = binsGate;
+        if (bg != null) await bg.future;
       case '/api/sync':
         final g = gate;
         if (g != null) await g.future;
         // Täckningen kan försvinna medan anropet är på väg: då når det aldrig servern.
         if (mode == 'offline') throw http.ClientException('ingen täckning');
         final results = [];
-        for (final o in ((jsonDecode(req.body) as Map)['ops'] as List).cast<Map<String, dynamic>>()) {
+        final ops = ((jsonDecode(req.body) as Map)['ops'] as List).cast<Map<String, dynamic>>();
+        if (rejectBinId != null && ops.any((o) => o['bin_id'] == rejectBinId)) {
+          return http.Response('{"detail":"Ogiltig händelse"}', 422, headers: {'content-type': 'application/json'});
+        }
+        for (final o in ops) {
           if (o['type'] == 'empty' && failNextEmpty) {
             failNextEmpty = false;
             results.add({'id': o['id'], 'ok': false, 'error': 'Konflikt, försök igen', 'permanent': false});
@@ -390,5 +403,94 @@ void main() {
       addTearDown(state.dispose);
       expect(state.api.baseUrl, 'http://labb.example');
     });
+  });
+
+  test('ny dag kräver att läget väljs igen', () async {
+    var clock = DateTime(2026, 6, 1, 15);
+    final (state, _, _) = await start(now: () => clock);
+    expect(state.needsArea, isFalse);
+
+    state.checkNewDay();
+    expect(state.needsArea, isFalse, reason: 'samma dag: ingen fråga mitt i passet');
+
+    clock = DateTime(2026, 6, 2, 6);
+    state.checkNewDay();
+    expect(state.needsArea, isTrue);
+
+    await state.selectArea(state.areas.first);
+    await settle(state);
+    expect(state.needsArea, isFalse);
+  });
+
+  test('ny dag kräver nytt läge även när appen startas om', () async {
+    var clock = DateTime(2026, 6, 1, 15);
+    final (_, server, store) = await start(now: () => clock);
+
+    clock = DateTime(2026, 6, 2, 6);
+    final restarted = http.runWithClient(() => AppState(store, now: () => clock), () => MockClient(server.handle));
+    addTearDown(restarted.dispose);
+    await restarted.init();
+    await settle(restarted);
+
+    expect(restarted.currentArea, isNotNull);
+    expect(restarted.needsArea, isTrue);
+  });
+
+  test('köade händelser ligger kvar ovanpå serverns korglista', () async {
+    final (state, server, store) = await start();
+    final bin = state.bins.first;
+    final other = state.bins.last;
+
+    server.gate = Completer<void>(); // synken fastnar, händelserna ligger kvar i kön
+    await state.markEmptied(bin);
+    await state.reportStatus(other, BinStatus.full);
+    await state.refreshBins(); // servern känner inte till något av detta än
+
+    expect(store.queue, hasLength(2));
+    expect(state.isDone(state.binById(bin.id)!), isTrue);
+    expect(state.binById(other.id)!.status, BinStatus.full);
+
+    server.gate!.complete();
+    server.gate = null;
+    await settle(state);
+  });
+
+  test('en trasig händelse (422) blockerar inte resten av kön', () async {
+    final (state, server, store) = await start();
+    final bin = state.bins.first;
+    final other = state.bins.last;
+
+    server.mode = 'offline';
+    await state.reportStatus(other, BinStatus.full); // den här underkänner servern
+    await state.markEmptied(bin);
+    await settle(state);
+
+    server.mode = 'normal';
+    server.rejectBinId = other.id;
+    await state.syncNow();
+
+    expect(store.queue, isEmpty, reason: 'den trasiga händelsen tas bort, resten skickas');
+    expect(server.countedFor(bin.id), 1);
+    expect(state.lastError, isNotNull);
+  });
+
+  test('ett gammalt svar på korglistan skriver inte över en nyss synkad tömning', () async {
+    final (state, server, store) = await start();
+    final bin = state.bins.first;
+
+    server.binsGate = Completer<void>();
+    final refresh = state.refreshBins(); // servern svarar med läget FÖRE tömningen
+    await pump();
+    await state.markEmptied(bin);
+    await settle(state);
+    expect(store.queue, isEmpty, reason: 'tömningen är synkad och kvitterad');
+    expect(server.countedFor(bin.id), 1);
+
+    server.binsGate!.complete(); // nu kommer det gamla svaret fram
+    server.binsGate = null;
+    await refresh;
+    await settle(state);
+
+    expect(state.isDone(state.binById(bin.id)!), isTrue);
   });
 }

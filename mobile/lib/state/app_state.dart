@@ -67,6 +67,9 @@ class AppState extends ChangeNotifier {
   Map<String, Map<String, dynamic>> _myEmpties = {};
   final Set<String> _inFlight = {};
   int _lastSeq = 0;
+
+  /// Räknar händelser som lämnat kön. Se [refreshBins].
+  int _acked = 0;
   Timer? _timer;
 
   // ================================================================ getters
@@ -296,13 +299,21 @@ class AppState extends ChangeNotifier {
     await refreshBins();
   }
 
-  Future<void> refreshBins() async {
+  Future<void> refreshBins({int attempt = 0}) async {
     final area = currentArea;
     if (area == null) return;
     try {
+      final ackedBefore = _acked;
       final fresh = await api.areaBins(area.id);
       online = true;
       if (currentArea?.id != area.id) return; // bytte läge under tiden
+      // Har en händelse kvitterats medan vi väntade kan svaret vara äldre än den.
+      // Händelsen ligger då inte längre i kön och skulle "försvinna" ur listan
+      // (en tömd korg ser otömd ut). Hämta om i stället för att visa det gamla svaret.
+      if (ackedBefore != _acked && attempt < 3) {
+        await refreshBins(attempt: attempt + 1);
+        return;
+      }
       bins = _applyPending(fresh);
       // Ta bort korgar ur rutten som inte längre hör till läget.
       final r = route;
@@ -532,8 +543,10 @@ class AppState extends ChangeNotifier {
           // Ett ångra vars tömning måste skickas igen ligger kvar, annars skulle
           // tömningen räknas när den väl sparas.
           if (retry.contains(targets[id])) continue;
+          _acked++;
           await store.removeOp(id);
         } else if (r['permanent'] == true) {
+          _acked++;
           await store.removeOp(id);
           lastError = 'Kunde inte spara en händelse: ${r['error']}';
         }
