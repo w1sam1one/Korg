@@ -11,3 +11,9 @@ mobile/.dart_tool/
 mobile/build/
 mobile/.flutter-plugins*
 mobile/pubspec.lock
+# Skapas av mobile/setup.sh (flutter create + patch_platforms.py) – committas inte
+mobile/android/
+mobile/ios/
+mobile/.metadata
+mobile/.gitignore
+mobile/README.md

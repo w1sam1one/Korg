@@ -25,6 +25,16 @@ def test_security_headers(client):
     assert "content-security-policy" not in api.headers
 
 
+def test_admin_map_tiles_send_origin_as_referer(client):
+    # OSM:s kartserver blockerar bilder utan Referer (403 "Access blocked").
+    # Sidan har Referrer-Policy: no-referrer, så kartlagret måste själv skicka ursprunget
+    # (bara värd och port, aldrig sökvägen).
+    assert client.get("/admin/").headers["referrer-policy"] == "no-referrer"
+    js = client.get("/admin/admin.js").text
+    tile_layer = js[js.index("L.tileLayer(") :].split(".addTo(map)")[0]
+    assert "referrerPolicy: 'strict-origin'" in tile_layer
+
+
 def test_docs_off_by_default(client):
     assert client.get("/docs").status_code == 404
     assert client.get("/openapi.json").status_code == 404
