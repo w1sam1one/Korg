@@ -108,7 +108,13 @@
     .then((r) => (r.ok ? r.json() : {}))
     .catch(() => ({}))
     .then((cfg) => {
-      L.tileLayer(cfg.tile_url || DEFAULT_TILE_URL, { maxZoom: 19, attribution: '&copy; OpenStreetMap-bidragsgivare' }).addTo(map);
+      // OSM blockerar kartbilder utan Referer. Sidan i övrigt har no-referrer, så bara
+      // kartbilderna får skicka ursprunget (t.ex. https://korgrundan.example.se), aldrig sökvägen.
+      L.tileLayer(cfg.tile_url || DEFAULT_TILE_URL, {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap-bidragsgivare',
+        referrerPolicy: 'strict-origin',
+      }).addTo(map);
     });
   const markerLayer = L.layerGroup().addTo(map);
   const markers = new Map();

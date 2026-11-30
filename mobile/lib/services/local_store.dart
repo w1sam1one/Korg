@@ -53,7 +53,7 @@ class LocalStore {
         // trasig post – hoppa över
       }
     }
-    ops.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    ops.sort(PendingOp.compareQueueOrder);
     return ops;
   }
 
