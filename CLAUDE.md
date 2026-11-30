@@ -24,14 +24,46 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte
+## Status – vad som är verifierat och inte (senast 2026-11-30)
 
-- Backend: **41 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) är rent och
-  röktestet går igenom.
-- Admin-webben är testad i Chromium under den strikta CSP:n.
-- **Flutter-appen har ALDRIG kompilerats.** Den skrevs utan tillgång till Flutter-SDK:n och är bara
-  syntaxkontrollerad. Räkna med typfel och API-avvikelser i paketen. **Första uppgiften är att få
-  `flutter analyze` och `flutter test` gröna.**
+- Backend: **42 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
+  `ruff format --check` är rena. Röktestet mot en lokal server med demodata ger 10 godkända och
+  1 varning (att `/docs` är påslagen, vilket den ska vara i testläget).
+- Admin-webben är testad i Chromium under den strikta CSP:n (2026-10-10). Kartlagret skickar bara
+  ursprunget som Referer (`referrerPolicy: 'strict-origin'`). Svaret från den riktiga OSM-servern är
+  inte kontrollerat från molnmiljön (den når inte OSM).
+- **Flutter-appen, version 1.2.0:** `./setup.sh --allow-http`, `flutter analyze` (inga fel),
+  `dart format --set-exit-if-changed` och `flutter test` (**20 gröna tester**) går igenom med
+  Flutter 3.47.7 / Dart 3.13.5. Med senaste stabila (Flutter 3.50.1 / Dart 3.14.0) är format och de 20
+  testerna också gröna, men `flutter analyze` ger 11 upplysningar: `package:flutter/material.dart` är
+  föråldrad och ska bytas mot paketet `material_ui`. CI kör därför `flutter analyze --no-fatal-infos`
+  (som `setup.sh`). `patch_platforms.py` är kontrollerad: behörigheter i manifestet,
+  `minSdk 23`, platstexten och `NSAllowsLocalNetworking` i Info.plist blir rätt.
+- **Synkfelen F1–F3 är rättade** (2026-11-30), med ett test per fel som var rött före rättningen:
+  - Kön ordnas med ett löpnummer per händelse (`PendingOp.seq`, sparat i Hive), inte telefonens klocka.
+  - Innan en händelse skickas sparas `sent = true`. `undoEmptied` stryker bara en tömning som aldrig
+    skickats. Annars köas `undo_empty` och tömningen ligger kvar i kön.
+  - `_sendChunk` hoppar över händelser som strukits ur kön, och ett ångra ligger kvar om servern ber
+    appen skicka tömningen igen.
+  - Följd att känna till: ångrar man offline efter ett misslyckat sändningsförsök skickas både tömning
+    och ångra. I loggen står tömningen som ångrad (räknas inte, döljs som standard).
+  - Servern (databas och idempotensregler) är oförändrad.
+- **F4, hittat av de nya testerna och rättat:** ett gammalt svar på korglistan kunde dölja en nyss
+  kvitterad tömning tills nästa hämtning. `refreshBins` hämtar nu om när en händelse kvitterats under väntan.
+- **Serveradressen är låst** med `ALLOW_SERVER_CHANGE=false`: appen använder alltid `API_URL` från bygget,
+  även om en annan adress är sparad eller skickas in vid inloggningen. Testat i `app_state_test.dart`.
+- Appens synkkod är dessutom körd mot den riktiga backend-servern lokalt (inloggning, tömning, ångra,
+  tömning och ångra i samma anrop) med ett tillfälligt test. Det gick igenom.
+- **APK byggs** (2026-11-30): CI-jobbet `apk` bygger ett debug-APK med senaste stabila Flutter och laddar upp
+  det som artefakten `korgrundan-debug-apk` (Actions → körningen → Artifacts). Wisam har också byggt APK:n på
+  sin egen dator. CI är grön i alla fyra jobben (`backend`, `mobile`, `docker`, `apk`), inklusive `dart format`.
+- **Repot är publikt** sedan 2026-11-30. Hela historiken är genomsökt efter hemligheter: inga hittade (bara
+  testlösenord och demolösenordet). APK-artefakten är också publik och är ett testbygge (tillåter http och
+  byte av serveradress). Använd den aldrig i skarp drift, och kör aldrig `DEMO_SEED=1` på en server som nås utifrån.
+- **Inte verifierat:**
+  - **Appen är inte genomgången i emulator eller på telefon av Claude.** Molnmiljön har ingen emulator.
+    TESTA.md avsnitt 5–6 görs av Wisam, se **TESTA-CHECKLISTA.md**. Resultatet är inte rapporterat än.
+  - **iOS** är inte byggt (kräver Mac med Xcode). Bara Info.plist är kontrollerad.
 
 ## Kommandon
 
@@ -74,17 +106,24 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Få appen att kompilera:** kör `mobile/setup.sh`, rätta allt från `flutter analyze`. Kontrollera
-   särskilt paket-API:erna: flutter_map 8 (`MapOptions`, `CameraFit`, `StrokePattern`), hive_ce,
-   flutter_secure_storage 10/11, geolocator 14 och `AppBarThemeData`/`InputDecorationThemeData` (Flutter 3.35+).
-2. **Enhetstester för `lib/state/app_state.dart`:** lägg `LocalStore` bakom ett interface och testa
-   kön, ångra (även när händelsen är på väg till servern), `_applyPending`, att en ny dag kräver
-   nytt läge och att en trasig händelse inte blockerar kön.
-3. **Manuellt test enligt TESTA.md** (emulator, sedan offline-test på riktig telefon).
-4. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
-5. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
+1. **Gå igenom TESTA.md avsnitt 5 i emulatorn** med APK:n från CI eller ett eget bygge, och rätta det som
+   inte stämmer i gränssnittet.
+2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya
+   fallen för F1–F3), låst serveradress och fälttest med handskar.
+3. **iPhone:** bygg på en Mac med Xcode och gör avsnitt B i TESTA-CHECKLISTA.md. Appen ska fungera på både
+   Android och iPhone.
+4. **Skarpt bygge:** signerat release-APK med `ALLOW_SERVER_CHANGE=false` och https. Signeringsnyckeln får
+   aldrig ligga i git (repot är publikt); använd GitHub Secrets eller bygg lokalt.
+5. **Kartan:** Wisam vill ha en tydlig, aktuell och gratis karta. Appen använder OSM:s publika kartserver
+   via `TILE_URL`. Välj kartstil och leverantör (se förslaget i pull requesten) som ett eget steg.
+6. **Dependabot:** åtta öppna PR:er. Rör dem inte utan att Wisam ber om det. Python 3.15 i Docker och de nya
+   huvudversionerna av GitHub-actions behöver testas först.
+7. **Byt till paketet `material_ui`** (Flutter 3.50 har märkt `package:flutter/material.dart` som föråldrad).
+   Inte bråttom, men görs innan importen tas bort i en senare Flutter-version.
+8. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
+9. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
    brandväggsregler (OSRM bara nåbar från backend), säkerhetskopiering.
-6. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
+10. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
    att hämta allt var 30:e sekund, roll `sensor` för AI-kameror, och RFID-fasen (se UTVECKLING.md).
 
 ## Dubbelkolla extra noga

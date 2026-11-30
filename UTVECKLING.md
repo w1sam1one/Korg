@@ -25,6 +25,10 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
    är *idempotent*: samma händelse kan skickas flera gånger utan dubbletter.
 3. **Ordningsoberoende.** Händelser kan komma fram i fel ordning efter en offline-period. Varje
    ändring jämför tidsstämplar (`at >= senast_ändrad`) i stället för att skriva över blint.
+   I appen bestäms köns ordning av ett **löpnummer** per händelse (`PendingOp.seq`, sparat i Hive),
+   inte av telefonens klocka, så ett ångra skickas alltid efter sin tömning. Innan en händelse
+   skickas sparas `sent = true`. En tömning som *kan* ha nått servern stryks aldrig lokalt: ångra
+   köar då `undo_empty` och låter tömningen ligga kvar i kön.
 4. **Loggen är bevis.** Tömningar raderas aldrig av vanliga användare. Ångra sätter `undone_at`,
    och korgar med historik arkiveras i stället för att raderas.
 5. **Säkert som standard.** Demodata och `/docs` är avstängda om de inte slås på. Admin-funktioner
@@ -115,7 +119,7 @@ API-nyckel, behörighet bara till statusändringar och en egen gräns för antal
 | Begränsning | Varför det spelar roll | Förslag |
 |---|---|---|
 | Inloggningsspärr och anropsgräns ligger i minnet | Fungerar bara med **en** serverprocess | Flytta till databasen eller Redis vid fler processer |
-| `AppState` saknar enhetstester | Offline-logiken är viktig men testas bara manuellt | Lägg `LocalStore` bakom ett interface och testa med en fejkad lagring |
+| Ångra offline syns i loggen som ångrad | Efter ett misslyckat sändningsförsök vet appen inte om tömningen kom fram, så både tömning och ångra skickas | Inget att göra: tömningen räknas inte, och loggen döljer ångrade som standard |
 | Appen frågar servern var 30:e sekund | Lite onödig datatrafik | ETag/`If-None-Match` eller push i en senare version |
 | OSM:s publika kartserver | Användarpolicy vid större drift | Egen kartserver, ändra `TILE_URL` |
 | SQLite | Bra för ett fåtal samtidiga användare | Postgres via `DATABASE_URL` |
