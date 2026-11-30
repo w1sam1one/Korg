@@ -19,12 +19,26 @@ import '../services/location_service.dart';
 /// Varje händelse har ett UUID, så servern registrerar den bara en gång även om
 /// den skickas flera gånger.
 class AppState extends ChangeNotifier {
-  /// [now] finns för testerna, som behöver kunna ställa om klockan.
-  AppState(this.store, {DateTime Function()? now})
+  /// Parametrarna utöver [store] finns för testerna: [now] ställer om klockan, och
+  /// [allowServerChange] och [buildApiUrl] ersätter värdena från bygget (AppConfig).
+  AppState(this.store, {DateTime Function()? now, bool? allowServerChange, String? buildApiUrl})
       : _now = now ?? DateTime.now,
-        api = ApiClient(baseUrl: store.getString('server_url') ?? AppConfig.defaultApiUrl);
+        allowServerChange = allowServerChange ?? AppConfig.allowServerChange,
+        _buildApiUrl = buildApiUrl ?? AppConfig.defaultApiUrl,
+        api = ApiClient(
+          baseUrl: (allowServerChange ?? AppConfig.allowServerChange)
+              ? store.getString('server_url') ?? buildApiUrl ?? AppConfig.defaultApiUrl
+              : buildApiUrl ?? AppConfig.defaultApiUrl,
+        );
 
   final LocalStore store;
+
+  /// false i skarpa byggen (ALLOW_SERVER_CHANGE=false). Då används alltid byggets
+  /// adress (API_URL). En adress som sparats av ett tidigare testbygge, eller som
+  /// skickas in till [login], används aldrig – annars kunde lösenordet hamna hos
+  /// en server som personalen inte ser namnet på.
+  final bool allowServerChange;
+  final String _buildApiUrl;
   final DateTime Function() _now;
   final ApiClient api;
   final Uuid _uuid = const Uuid();
@@ -189,12 +203,16 @@ class AppState extends ChangeNotifier {
 
   // ================================================================ inloggning
   Future<void> login(String serverUrl, String username, String password) async {
-    api.baseUrl = serverUrl;
+    api.baseUrl = allowServerChange ? serverUrl : _buildApiUrl;
     final previousId = staff?.id;
     final r = await api.login(username, password);
     api.token = r.token;
     await store.writeToken(r.token);
-    await store.setString('server_url', api.baseUrl);
+    if (allowServerChange) {
+      await store.setString('server_url', api.baseUrl);
+    } else {
+      await store.remove('server_url');
+    }
     await store.setJson('staff', r.staff.toJson());
     if (previousId != null && previousId != r.staff.id) {
       currentArea = null;

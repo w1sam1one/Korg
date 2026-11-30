@@ -62,6 +62,9 @@ class FakeStore implements LocalStore {
 /// Simulerad server med samma regler som backend/app/services.py:
 /// tömningar är idempotenta på händelse-id, och ett ångra vars mål saknas svarar ok.
 class FakeServer {
+  /// Värdnamnen som anropen gått till.
+  final Set<String> hosts = {};
+
   /// händelse-id -> {bin_id, at, undone}
   final Map<String, Map<String, dynamic>> emptyings = {};
 
@@ -92,6 +95,7 @@ class FakeServer {
   }
 
   Future<http.Response> handle(http.Request req) async {
+    hosts.add(req.url.host);
     if (mode == 'offline') throw http.ClientException('ingen täckning');
     Object? body;
     switch (req.url.path) {
@@ -358,5 +362,33 @@ void main() {
     await state.syncNow();
     expect(store.queue, isEmpty);
     expect(server.countedFor(bin.id), 0);
+  });
+
+  group('låst serveradress (ALLOW_SERVER_CHANGE=false)', () {
+    test('en sparad adress från ett tidigare bygge används inte', () async {
+      final server = FakeServer();
+      final store = FakeStore()..kv['server_url'] = 'http://falsk.example';
+      final state = http.runWithClient(
+        () => AppState(store, allowServerChange: false, buildApiUrl: 'https://riktig.example'),
+        () => MockClient(server.handle),
+      );
+      addTearDown(state.dispose);
+      expect(state.api.baseUrl, 'https://riktig.example');
+
+      // Inte ens en adress som skickas in vid inloggningen får användas.
+      await state.login('http://falsk.example', 'anna', 'hemligt');
+      await settle(state);
+
+      expect(server.hosts, {'riktig.example'}, reason: 'lösenordet får bara gå till byggets server');
+      expect(state.api.baseUrl, 'https://riktig.example');
+      expect(store.kv.containsKey('server_url'), isFalse, reason: 'den gamla adressen ska rensas');
+    });
+
+    test('olåst bygge (test) använder den sparade adressen', () async {
+      final store = FakeStore()..kv['server_url'] = 'http://labb.example';
+      final state = AppState(store, allowServerChange: true, buildApiUrl: 'https://riktig.example');
+      addTearDown(state.dispose);
+      expect(state.api.baseUrl, 'http://labb.example');
+    });
   });
 }
