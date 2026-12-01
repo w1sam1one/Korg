@@ -124,10 +124,13 @@
   const markerLayer = L.layerGroup().addTo(map);
   const markers = new Map();
 
+  // Papperskorgssymbolen som visar en korg på kartorna (samma som i appen).
+  const BIN_SVG = '<svg class="bin-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+
   function pinIcon(bin, selected) {
     const cls = ['pin', bin.status, selected ? 'selected' : '', selected && state.dirtyPos ? 'unsaved' : ''].join(' ');
-    const size = selected ? 30 : 22;
-    return L.divIcon({ className: '', html: `<div class="${cls}"></div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+    const size = selected ? 40 : 32;
+    return L.divIcon({ className: '', html: `<div class="${cls}">${BIN_SVG}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
   }
 
   map.on('click', (ev) => {
@@ -387,9 +390,9 @@
     const label = n == null ? '–' : String(n);
     return L.divIcon({
       className: '',
-      html: `<div class="num-pin${selected ? ' selected' : ''}">${esc(label)}</div>`,
-      iconSize: [30, 30],
-      iconAnchor: [15, 15],
+      html: `<div class="num-pin${selected ? ' selected' : ''}">${BIN_SVG}<span class="num-badge">${esc(label)}</span></div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
     });
   }
   const vertexIcon = L.divIcon({ className: '', html: '<div class="vertex"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });

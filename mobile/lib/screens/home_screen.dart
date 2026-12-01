@@ -83,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final okLogout = await _confirm(
           'Logga ut?',
           pending > 0
-              ? '$pending tömningar är inte skickade än. De sparas i telefonen och skickas när du loggar in igen.'
+              ? '$pending händelser är inte skickade än. De sparas i telefonen och skickas när du loggar in igen.'
               : 'Du kan logga in igen när som helst.',
           'LOGGA UT',
         );
