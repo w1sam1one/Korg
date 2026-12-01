@@ -11,7 +11,8 @@ Telefonen och datorn ska vara på samma nät. `192.168.1.50` nedan = datorns IP.
 - [ ] `cd mobile && ./setup.sh --allow-http` går igenom (analys och tester gröna)
 - [ ] `flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000` bygger utan fel
       (första riktiga Gradle-bygget, skriv upp felmeddelandet om det stannar)
-- [ ] Appen startar i emulatorn och visar inloggningen
+- [ ] Appens ikon (blå med vit korg och grön bock) och namnet **Korgrundan** syns bland apparna
+- [ ] Appen startar i emulatorn och visar inloggningen med logon och versionsnumret 1.4.0
 - [ ] Hela tabellen i TESTA.md avsnitt 5 (logga in, välj leg, admins ordning, ytor, TÖMD, KLAR, ÅNGRA, Lista,
       FULL syns i admin, menyn, största textstorlek, TalkBack)
 - [ ] Bygg för riktig telefon: `flutter build apk --debug --dart-define=API_URL=http://192.168.1.50:8000`
@@ -25,6 +26,7 @@ Telefonen och datorn ska vara på samma nät. `192.168.1.50` nedan = datorns IP.
 - [ ] Bygget går igenom (CocoaPods, signering med ditt team i Xcode)
 - [ ] iOS frågar om **lokalt nätverk** första gången: svara Tillåt, annars når appen inte servern
 - [ ] Platsfrågan visas med den svenska texten
+- [ ] Appens ikon och namnet **Korgrundan** syns på hemskärmen
 - [ ] Samma tabell som TESTA.md avsnitt 5, med VoiceOver i stället för TalkBack
 - [ ] "Visa vägen" öppnar Apple Kartor
 - [ ] Inloggningen finns kvar efter att appen stängts (token i Keychain)

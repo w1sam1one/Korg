@@ -9,7 +9,8 @@ när mobiltäckningen är dålig.
 
 - **mobile/**: Flutter-app (Android + iOS) för personalen: inloggning, val av dagens leg,
   karta (flutter_map + OSM), admins tömningsordning, ytor att städa (plocka skräp / blåsa till
-  sopmaskin), avbockningslista, offline-kö (Hive). "Optimera rutt" är avstängd sedan 1.3.0.
+  sopmaskin), avbockningslista, offline-kö (Hive). "Optimera rutt" är avstängd sedan 1.3.0. Logon och
+  appikonen (vit korg med grön bock) har källfiler i `mobile/tool/logo/`.
 - **backend/**: FastAPI + SQLAlchemy + Alembic (SQLite eller Postgres). REST-API, synk av
   offline-kön, ruttoptimering (OSRM på Proxmox, Google Routes API eller en lokal reserv).
 - **backend/admin/**: admin-webb (vanlig HTML/JS och Leaflet, inget byggsteg) för korgar, leg,
@@ -27,6 +28,18 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 
 ## Status – vad som är verifierat och inte (senast 2026-12-01)
 
+- **Version 1.4.0 (2026-12-01): nytt utseende och logo.** Wisam valde logo A: en vit korg med grön bock på
+  blå botten (ingen kommunlogga). Den är appikon på Android och iOS (`flutter_launcher_icons`, körs av
+  `setup.sh` och CI-jobbet `apk`) och visas på inloggningen tillsammans med versionsnumret. Nästa korg är ett
+  inramat kort med bred TÖMD-knapp i listan, och kortet på kartan visar också avståndet dit. Tömda korgar
+  ligger under rubriken Tömda, en förloppsrad sitter under appfältet, status visas med symbol och text, och
+  ytorna är rent vita eller svarta. Rättat: menyns symboler var vita mot en ljus meny och syntes inte.
+  Bara appens utseende är ändrat (ingen logik, synk eller API). Appen **50 tester** (Flutter 3.50.1), varav
+  9 nya i `test/ui_test.dart` (bland annat kontrast och en liten telefon, 360 dp, med textskala 1,3).
+  `flutter analyze` ger 18 upplysningar, alla om föråldrade delar (importen i punkt 7 nedan och flutter_maps
+  `SimpleAttributionWidget`). Utseendet är bara sett
+  i testrenderingar (appens riktiga widgetar med demodata, utan kartbilder), inte i emulator eller på telefon.
+  Appikonen är kontrollerad som genererade filer, inte i ett installerat APK. Se "Utseende och logo" i UTVECKLING.md.
 - **Admin-webben, fliken Karta (2026-12-01):** Wisam tyckte det var svårt att skilja på att lägga en korg och
   att markera en yta. Nu finns en flik **Karta** med tre stora knappar (+ Korg, + Plocka skräp, + Blås till
   sopmaskin). Man väljer först, sedan klickar man i kartan; utan val gör ett klick ingenting. En remsa över
@@ -121,14 +134,16 @@ Demokonton (demodatan har också en yta att städa per leg): `admin`, `anna` (Ce
 - **RFID-lås är en SENARE fas.** Fältet `lock_method` finns, men bygg inget lås- eller
   hårdvarugränssnitt utan att jag uttryckligen ber om det.
 - **Gränssnitt:** svensk text, tryckytor minst 64 dp, hög kontrast, och status visas aldrig bara
-  med färg. Ingen onboarding och ingen marknadsföringsdesign.
+  med färg. Ingen onboarding och ingen marknadsföringsdesign. Layouten ska hålla för en liten
+  telefon (360 dp) med textskala 1,3. Använd inte kommunens logga eller varumärke.
 - Varje buggfix får ett test som hade fångat buggen. Kör testerna efter varje ändring.
 - Inga hemligheter i git. `.env`, `data/` och `osrm/data/` ignoreras.
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
 1. **Gå igenom TESTA.md avsnitt 4 (admin: Karta och Ordning) och avsnitt 5 i emulatorn** (admins ordning,
-   ytor, KLAR/ÅNGRA) med APK:n från CI eller ett eget bygge, och rätta det som inte stämmer i gränssnittet.
+   ytor, KLAR/ÅNGRA, och det nya utseendet och appikonen i 1.4.0) med APK:n från CI eller ett eget bygge,
+   och rätta det som inte stämmer i gränssnittet.
 2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya
    fallen för F1–F3), låst serveradress och fälttest med handskar.
 3. **iPhone:** bygg på en Mac med Xcode och gör avsnitt B i TESTA-CHECKLISTA.md. Appen ska fungera på både
@@ -145,7 +160,8 @@ Demokonton (demodatan har också en yta att städa per leg): `admin`, `anna` (Ce
 8. **Riktiga korgar:** ersätt demopositionerna (ungefärliga) via CSV-import eller admin-vyn.
 9. **Driftsättning på Proxmox:** backend i Docker, OSRM i egen LXC, omvänd proxy med TLS,
    brandväggsregler (OSRM bara nåbar från backend), säkerhetskopiering.
-10. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
+10. **Admin-webben kan få samma logo** (flikikon och sidhuvud). Erbjudet Wisam 2026-12-01, inte bestämt.
+11. Senare: flytta inloggningsspärren till databasen vid flera serverprocesser, ETag i stället för
    att hämta allt var 30:e sekund, roll `sensor` för AI-kameror, och RFID-fasen (se UTVECKLING.md).
 
 ## Dubbelkolla extra noga

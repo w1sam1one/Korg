@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
 import 'bin_widgets.dart';
+import 'next_card.dart';
 import 'task_widgets.dart';
 
 /// Kartvy som bara visar det valda legets korgar som papperskorgsikoner i statusfärg,
@@ -196,7 +197,7 @@ class _BinMapState extends State<BinMap> {
             ],
           ),
         ),
-        Positioned(left: 12, right: 12, bottom: 12, child: _NextCard(next: next)),
+        Positioned(left: 12, right: 12, bottom: 12, child: NextBinCard(next: next)),
       ],
     );
   }
@@ -224,89 +225,6 @@ class _MapButton extends StatelessWidget {
           child: SizedBox(width: 64, height: 64, child: Icon(icon, size: 32, color: cs.onSurface)),
         ),
       ),
-    );
-  }
-}
-
-/// Kort längst ner på kartan: nästa korg enligt rutten, med stor TÖMD-knapp.
-class _NextCard extends StatelessWidget {
-  const _NextCard({required this.next});
-
-  final Bin? next;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppScope.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final total = s.bins.length;
-    final done = s.doneCount;
-
-    final Widget content;
-    if (total == 0) {
-      content = const Text('Inga korgar i leget', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700));
-    } else if (done == total) {
-      content = const Row(children: [
-        Icon(Icons.task_alt, size: 36, color: kOk),
-        SizedBox(width: 12),
-        Expanded(
-            child: Text('Alla korgar i leget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-      ]);
-    } else if (next == null) {
-      content = Text(
-          AppConfig.routeOptimizationEnabled
-              ? '${total - done} korgar kvar. Tryck OPTIMERA RUTT för ett förslag på ordning.'
-              : '${total - done} korgar kvar. Tryck på en korg för att tömma den.',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600));
-    } else {
-      final b = next!;
-      content = Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () => showBinSheet(context, b.id),
-              child: Row(
-                children: [
-                  BinPin(bin: b, done: false, number: s.routeNumber(b), size: 52),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('NÄSTA',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                        Text(b.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            height: 72,
-            child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: kOk, foregroundColor: Colors.white),
-              onPressed: () => markEmptiedWithUndo(context, b),
-              child: const Text('TÖMD'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Material(
-      color: cs.surface,
-      elevation: 6,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: cs.onSurface, width: 2),
-      ),
-      child: Padding(padding: const EdgeInsets.all(12), child: content),
     );
   }
 }

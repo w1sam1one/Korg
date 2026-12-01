@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lägger in behörigheter i android/ och ios/ efter `flutter create`.
+"""Lägger in behörigheter och appens namn i android/ och ios/ efter `flutter create`.
 
   python3 tool/patch_platforms.py              # standard (kräver HTTPS mot servern)
   python3 tool/patch_platforms.py --allow-http # tillåt http:// (bara för test i lokalt nät)
@@ -33,6 +33,10 @@ def patch_manifest(path: Path, allow_http: bool) -> list[str]:
         if perm not in s:
             s = re.sub(r"(\s*)<application", rf'\1<uses-permission android:name="{perm}" />\1<application', s, count=1)
             changes.append(perm)
+    # flutter create sätter appens namn till projektnamnet med liten bokstav.
+    if 'android:label="korgrundan"' in s:
+        s = s.replace('android:label="korgrundan"', 'android:label="Korgrundan"')
+        changes.append("appnamn Korgrundan")
     if allow_http and "usesCleartextTraffic" not in s:
         s = s.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
         changes.append("usesCleartextTraffic")

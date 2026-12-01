@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
 import 'bin_widgets.dart' show hhmm;
+import 'common.dart';
 
 /// Fyrkantig symbol för en ytuppgift (korgar är runda), med typens ikon eller en bock när den är klar.
 class TaskPin extends StatelessWidget {
@@ -35,7 +36,7 @@ class TaskPin extends StatelessWidget {
   }
 }
 
-/// Etikett med uppgiftens typ i text, så att färgen aldrig är enda informationen.
+/// Etikett med uppgiftens typ som symbol och text, så att färgen aldrig är enda informationen.
 class TaskKindChip extends StatelessWidget {
   const TaskKindChip({super.key, required this.kind});
 
@@ -44,15 +45,24 @@ class TaskKindChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: taskColor(kind), borderRadius: BorderRadius.circular(6)),
-      child: Text(taskKindLabel(kind),
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(taskIcon(kind), size: 18, color: Colors.white),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(taskKindLabel(kind),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Rad i listan med en stor KLAR-knapp.
+/// Rad i listan med en stor KLAR-knapp. En yta som är klar får en lugnare rad utan knapp.
 class TaskRow extends StatelessWidget {
   const TaskRow({super.key, required this.task, required this.done});
 
@@ -61,56 +71,37 @@ class TaskRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sub = done
-        ? 'Klar ${hhmm(task.lastDoneAt!)}${task.lastDoneByName != null ? ' av ${task.lastDoneByName}' : ''}'
-        : task.note;
-    return InkWell(
+    final soft = Theme.of(context).colorScheme.onSurfaceVariant;
+    if (done) {
+      final by = task.lastDoneByName != null ? ' av ${task.lastDoneByName}' : '';
+      return ListRow(
+        onTap: () => showTaskSheet(context, task.id),
+        leading: TaskPin(task: task, done: true, size: 46),
+        title: Text(task.name, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: soft)),
+        details: [Text('Klar ${hhmm(task.lastDoneAt!)}$by', style: TextStyle(fontSize: 16, color: soft))],
+        trailing: const SizedBox(width: 72, child: Icon(Icons.chevron_right, size: 32)),
+      );
+    }
+    return ListRow(
       onTap: () => showTaskSheet(context, task.id),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            TaskPin(task: task, done: done, size: 56),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Opacity(
-                opacity: done ? 0.6 : 1,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(task.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (!done) TaskKindChip(kind: task.kind),
-                        if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 16)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 76,
-              height: 76,
-              child: done
-                  ? const Icon(Icons.check_circle, size: 48, color: kDone, semanticLabel: 'Klar')
-                  : FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: kOk,
-                        foregroundColor: Colors.white,
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(76, 76),
-                      ),
-                      onPressed: () => markTaskDoneWithUndo(context, task),
-                      child: const Icon(Icons.check, size: 44, semanticLabel: 'Markera ytan som klar'),
-                    ),
-            ),
-          ],
+      leading: TaskPin(task: task, done: false, size: 54),
+      title: Text(task.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      details: [
+        TaskKindChip(kind: task.kind),
+        if (task.note.isNotEmpty) Text(task.note, style: const TextStyle(fontSize: 16)),
+      ],
+      trailing: SizedBox(
+        width: 72,
+        height: 72,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: kOk,
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(72, 72),
+          ),
+          onPressed: () => markTaskDoneWithUndo(context, task),
+          child: const Icon(Icons.check, size: 42, semanticLabel: 'Markera ytan som klar'),
         ),
       ),
     );
@@ -145,7 +136,7 @@ Future<void> markTaskDoneWithUndo(BuildContext context, AreaTask task) async {
       children: [
         const Icon(Icons.check_circle, color: Colors.white, size: 30),
         const SizedBox(width: 12),
-        Expanded(child: Text('${task.name} – klar', maxLines: 2, overflow: TextOverflow.ellipsis)),
+        Expanded(child: Text('${task.name} – klar', maxLines: 3, overflow: TextOverflow.ellipsis)),
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
@@ -219,8 +210,9 @@ class TaskSheet extends StatelessWidget {
             style: const TextStyle(fontSize: 18),
           ),
           const SizedBox(height: 20),
-          SizedBox(
-            height: 80,
+          // Minsta höjd, inte fast: med stor text får knappens text två rader.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 80),
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: done ? kDone : kOk,

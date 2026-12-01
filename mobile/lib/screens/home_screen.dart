@@ -5,11 +5,12 @@ import '../state/app_scope.dart';
 import '../widgets/bin_list.dart';
 import '../widgets/bin_map.dart';
 import '../widgets/bin_widgets.dart';
+import '../widgets/common.dart';
 import '../widgets/status_widgets.dart';
 import 'area_picker_screen.dart';
 import 'history_screen.dart';
 
-enum _MenuAction { switchArea, newRound, history, theme, logout }
+enum HomeMenuAction { switchArea, newRound, history, theme, logout }
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -60,25 +61,25 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
-  Future<void> _onMenu(_MenuAction a) async {
+  Future<void> _onMenu(HomeMenuAction a) async {
     final s = AppScope.read(context);
     final nav = Navigator.of(context);
     switch (a) {
-      case _MenuAction.switchArea:
+      case HomeMenuAction.switchArea:
         await nav.push(MaterialPageRoute<void>(builder: (_) => const AreaPickerScreen(isSwitch: true)));
-      case _MenuAction.newRound:
+      case HomeMenuAction.newRound:
         final okRound = await _confirm(
           'Starta ny runda?',
           'Alla korgar visas som otömda igen (t.ex. inför eftermiddagens runda). Historiken påverkas inte.',
           'STARTA',
         );
         if (okRound) await s.startNewRound();
-      case _MenuAction.history:
+      case HomeMenuAction.history:
         await nav.push(MaterialPageRoute<void>(builder: (_) => const HistoryScreen()));
-      case _MenuAction.theme:
+      case HomeMenuAction.theme:
         final dark = Theme.of(context).brightness == Brightness.dark;
         await s.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
-      case _MenuAction.logout:
+      case HomeMenuAction.logout:
         final pending = s.pendingCount;
         final okLogout = await _confirm(
           'Logga ut?',
@@ -110,7 +111,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final area = s.currentArea;
-    final dark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
@@ -120,23 +120,24 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Text(area?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
             Text('${s.doneCount} av ${s.bins.length} tömda',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
           ],
+        ),
+        // Förloppet syns på både kartan och listan.
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(10),
+          child: RoundProgress(
+            done: s.doneCount,
+            total: s.bins.length,
+            height: 10,
+            square: true,
+            color: const Color(0xFF5FD68A),
+            track: Colors.white.withAlpha(70),
+          ),
         ),
         actions: [
           const SyncIndicator(),
-          PopupMenuButton<_MenuAction>(
-            tooltip: 'Meny',
-            icon: const Icon(Icons.more_vert, size: 34),
-            onSelected: _onMenu,
-            itemBuilder: (_) => [
-              _item(_MenuAction.switchArea, Icons.swap_horiz, 'Byt leg'),
-              _item(_MenuAction.newRound, Icons.restart_alt, 'Starta ny runda'),
-              _item(_MenuAction.history, Icons.history, 'Min historik'),
-              _item(_MenuAction.theme, dark ? Icons.light_mode : Icons.dark_mode, dark ? 'Ljust tema' : 'Mörkt tema'),
-              _item(_MenuAction.logout, Icons.logout, 'Logga ut'),
-            ],
-          ),
+          HomeMenuButton(onSelected: _onMenu),
         ],
       ),
       body: Column(
@@ -170,27 +171,56 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-            NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: const [
-                NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
-                NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
-              ],
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 2)),
+              ),
+              child: NavigationBar(
+                selectedIndex: _tab,
+                onDestinationSelected: (i) => setState(() => _tab = i),
+                destinations: const [
+                  NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
+                  NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  PopupMenuItem<_MenuAction> _item(_MenuAction a, IconData icon, String text) => PopupMenuItem(
-        value: a,
-        height: 64,
-        child: Row(children: [
-          Icon(icon, size: 30),
-          const SizedBox(width: 16),
-          Text(text, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-        ]),
-      );
+/// Menyn uppe till höger. Egen widget så att den går att testa utan kartan.
+class HomeMenuButton extends StatelessWidget {
+  const HomeMenuButton({super.key, required this.onSelected});
+
+  final ValueChanged<HomeMenuAction> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    PopupMenuItem<HomeMenuAction> item(HomeMenuAction a, IconData icon, String text) => PopupMenuItem(
+          value: a,
+          height: 64,
+          child: Row(children: [
+            // Färgen sätts här: annars ärver symbolen appfältets vita färg och syns inte mot menyn.
+            Builder(builder: (context) => Icon(icon, size: 30, color: Theme.of(context).colorScheme.onSurface)),
+            const SizedBox(width: 16),
+            Flexible(child: Text(text, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
+          ]),
+        );
+    return PopupMenuButton<HomeMenuAction>(
+      tooltip: 'Meny',
+      icon: const Icon(Icons.more_vert, size: 34),
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        item(HomeMenuAction.switchArea, Icons.swap_horiz, 'Byt leg'),
+        item(HomeMenuAction.newRound, Icons.restart_alt, 'Starta ny runda'),
+        item(HomeMenuAction.history, Icons.history, 'Min historik'),
+        item(HomeMenuAction.theme, dark ? Icons.light_mode : Icons.dark_mode, dark ? 'Ljust tema' : 'Mörkt tema'),
+        item(HomeMenuAction.logout, Icons.logout, 'Logga ut'),
+      ],
+    );
+  }
 }

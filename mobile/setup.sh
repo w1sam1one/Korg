@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Skapar plattformsmapparna (android/, ios/), lägger in behörigheter och kör
-# kodanalys + tester.
+# Skapar plattformsmapparna (android/, ios/), lägger in behörigheter och appikon
+# och kör kodanalys + tester.
 #   ./setup.sh               -> kräver https mot servern
 #   ./setup.sh --allow-http  -> tillåter http:// (bara för test i lokalt nät)
 set -euo pipefail
@@ -9,6 +9,7 @@ cd "$(dirname "$0")"
 flutter create --org se.korgrundan --project-name korgrundan --platforms=android,ios .
 python3 tool/patch_platforms.py "$@"
 flutter pub get
+dart run flutter_launcher_icons   # appikonen (logon) för Android och iOS, se pubspec.yaml
 dart format lib test
 
 analyze_ok=1

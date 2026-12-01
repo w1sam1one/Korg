@@ -81,11 +81,13 @@ class _LoginScreenState extends State<LoginScreen> {
               shrinkWrap: true,
               children: [
                 if (!widget.reauth) ...[
-                  Icon(Icons.delete_outline, size: 72, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(height: 8),
+                  Center(
+                    child: Image.asset('assets/logo.png', width: 112, height: 112, semanticLabel: 'Korgrundans logo'),
+                  ),
+                  const SizedBox(height: 12),
                   Text('Korgrundan',
                       textAlign: TextAlign.center, style: t.headlineLarge?.copyWith(fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 28),
                 ],
                 TextField(
                   controller: _user,
@@ -153,6 +155,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 12),
                     ],
+                  ),
+                // Versionen behövs när någon ringer och frågar varför appen inte fungerar.
+                if (!widget.reauth)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text('Version ${AppConfig.appVersion}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   ),
               ],
             ),
