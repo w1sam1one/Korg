@@ -5,7 +5,7 @@ import 'package:latlong2/latlong.dart';
 class AppConfig {
   /// Appens version. Skickas till servern i varje anrop (X-App-Version) så att
   /// servern kan be gamla appar uppdatera (MIN_APP_VERSION). Håll i takt med pubspec.yaml.
-  static const String appVersion = '1.3.0';
+  static const String appVersion = '1.3.1';
 
   /// 10.0.2.2 = datorn som kör Android-emulatorn.
   static const String defaultApiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000');

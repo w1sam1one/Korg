@@ -17,7 +17,11 @@ const kTaskBlow = Color(0xFF6A1B9A);
 
 Color taskColor(TaskKind k) => k == TaskKind.blasa ? kTaskBlow : kTaskPick;
 
-IconData taskIcon(TaskKind k) => k == TaskKind.blasa ? Icons.air : Icons.delete_sweep;
+/// Symbolen för en papperskorg. Används överallt där en korg visas.
+const IconData kBinIcon = Icons.delete;
+
+/// Plocka skräp har en kvast, så att ytan inte förväxlas med en papperskorg.
+IconData taskIcon(TaskKind k) => k == TaskKind.blasa ? Icons.air : Icons.cleaning_services;
 
 Color statusColor(BinStatus s) => switch (s) {
       BinStatus.ok => kOk,

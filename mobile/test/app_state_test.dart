@@ -87,6 +87,12 @@ class FakeServer {
   /// Admins tömningsordning: korg-id -> sort_order.
   Map<int, int> sortOrders = {};
 
+  /// Fyllnadsgrad per korg (saknas = ok).
+  Map<int, String> statuses = {};
+
+  /// Personen som loggar in.
+  int staffId = 2;
+
   /// false = servern är äldre än API 1.2 och saknar ytuppgifter (svarar 404).
   bool tasksEnabled = true;
 
@@ -127,7 +133,7 @@ class FakeServer {
       'lat': 57.70 + id / 1000,
       'lng': 11.96,
       'area_id': 1,
-      'status': 'ok',
+      'status': statuses[id] ?? 'ok',
       'sort_order': sortOrders[id],
       'last_emptied_at': mine.isEmpty ? null : mine.last['at'],
       'last_emptied_by': mine.isEmpty ? null : 2,
@@ -142,7 +148,7 @@ class FakeServer {
       case '/api/auth/login':
         body = {
           'access_token': 'tok',
-          'staff': {'id': 2, 'name': 'Anna', 'username': 'anna', 'role': 'staff', 'default_area_id': 1},
+          'staff': {'id': staffId, 'name': 'Anna', 'username': 'anna', 'role': 'staff', 'default_area_id': 1},
         };
       case '/api/areas':
         body = [
@@ -534,7 +540,94 @@ void main() {
     expect(state.isDone(state.binById(bin.id)!), isTrue);
   });
 
+  test('en tömning under pågående synk skickas direkt efteråt, utan att vänta på nästa tidsstyrda synk', () async {
+    final (state, server, store) = await start();
+    server.gate = Completer<void>();
+    await state.markEmptied(state.binById(1)!); // synken väntar vid grinden
+    await pump();
+    await state.markEmptied(state.binById(2)!); // köas medan synken pågår
+    expect(store.queue, hasLength(2));
+
+    server.gate!.complete();
+    server.gate = null;
+    await pump();
+    await settle(state);
+
+    expect(store.queue, isEmpty, reason: 'den andra tömningen ska skickas av en ny synk direkt');
+    expect(server.countedFor(2), 1);
+  });
+
+  test('utan täckning startas ingen extra synk i en slinga', () async {
+    final (state, server, store) = await start();
+    server.gate = Completer<void>();
+    await state.markEmptied(state.binById(1)!);
+    await pump();
+    await state.markEmptied(state.binById(2)!);
+    server.mode = 'offline';
+    server.gate!.complete();
+    server.gate = null;
+    await pump();
+    await settle(state);
+
+    expect(state.syncing, isFalse);
+    expect(state.online, isFalse);
+    expect(store.queue, hasLength(2), reason: 'allt ligger kvar till nästa försök');
+  });
+
+  test('en annan person loggar in utan utloggning: förra personens leg och runda rensas', () async {
+    final (state, server, store) = await start();
+    await state.markEmptied(state.binById(1)!);
+    await settle(state);
+    await state.startNewRound();
+    expect(store.kv.containsKey('current_area'), isTrue);
+
+    server.staffId = 3;
+    await state.login('http://test', 'bertil', 'hemligt');
+    await settle(state);
+
+    expect(state.currentArea, isNull);
+    expect(state.needsArea, isTrue);
+    for (final k in ['current_area', 'area_date', 'my_empties', 'my_tasks', 'round_start']) {
+      expect(store.kv.containsKey(k), isFalse, reason: '$k ska inte ligga kvar till nästa start');
+    }
+  });
+
+  test('köat ångra ställer tillbaka fyllnadsgraden ovanpå serverns korglista', () async {
+    final (state, server, _) = await start();
+    server.statuses = {1: 'full'};
+    await state.refreshBins();
+    expect(state.binById(1)!.status, BinStatus.full);
+
+    final opId = await state.markEmptied(state.binById(1)!);
+    await settle(state);
+    server.statuses = {}; // servern har sparat tömningen: korgen är OK
+    server.gate = Completer<void>();
+    await state.undoEmptied(opId); // ångrat väntar vid grinden
+    await pump();
+    await state.refreshBins();
+
+    expect(state.binById(1)!.status, BinStatus.full, reason: 'ångrat ligger i kön och ska synas');
+    expect(state.isDone(state.binById(1)!), isFalse);
+    server.gate!.complete();
+    server.gate = null;
+    await settle(state);
+  });
+
   group('admins tömningsordning', () {
+    test('en korg utan plats i ordningen kommer sist och blir nästa när de andra är tömda', () async {
+      final (state, server, _) = await start();
+      server.sortOrders = {2: 1}; // korg 1 är ny och saknar plats
+      await state.refreshBins();
+
+      expect(state.orderedBins.map((b) => b.id), [2, 1]);
+      expect(state.nextBin?.id, 2);
+      expect(state.routeNumber(state.binById(1)!), isNull);
+
+      await state.markEmptied(state.binById(2)!);
+      await settle(state);
+      expect(state.nextBin?.id, 1, reason: 'korgen utan plats ska inte glömmas bort');
+    });
+
     test('listan och numren följer admins ordning, inte namnen', () async {
       final (state, server, _) = await start();
       server.sortOrders = {2: 1, 1: 2};

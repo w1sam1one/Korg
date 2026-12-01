@@ -14,7 +14,9 @@ String hhmm(DateTime t) {
 
 String formatDistance(double m) => m < 1000 ? '${m.round()} m' : '${(m / 1000).toStringAsFixed(1)} km';
 
-/// Rund markering med nummer (ruttordning), statussymbol eller bock (tömd).
+/// Korgens symbol på kartan och i listan: en papperskorg i statusfärgen.
+/// I övre högra hörnet sitter en bricka med numret i tömningsordningen, en bock
+/// när korgen är tömd, eller statussymbolen när korgen saknar nummer och inte är OK.
 class BinPin extends StatelessWidget {
   const BinPin({super.key, required this.bin, required this.done, this.number, this.isNext = false, this.size = 52});
 
@@ -22,24 +24,37 @@ class BinPin extends StatelessWidget {
   final bool done;
   final int? number;
   final bool isNext;
+
+  /// Hela symbolens bredd och höjd, brickan inräknad.
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final bg = done ? kDone : statusColor(bin.status);
     final fg = done ? Colors.white : onStatusColor(bin.status);
-    final Widget inner;
+    final circle = size * 0.86;
+    final badge = size * 0.5;
+
+    Widget? badgeChild;
+    var badgeBg = Colors.black;
     if (done) {
-      inner = Icon(Icons.check, color: fg, size: size * 0.6);
+      badgeBg = kOk;
+      badgeChild = Icon(Icons.check, color: Colors.white, size: badge * 0.72);
     } else if (number != null) {
-      inner = Text('$number',
-          style: TextStyle(color: fg, fontSize: size * (number! > 99 ? 0.34 : 0.42), fontWeight: FontWeight.w900));
-    } else {
-      inner = Icon(statusIcon(bin.status), color: fg, size: size * 0.55);
+      badgeChild = Text('$number',
+          style: TextStyle(
+              color: Colors.white,
+              fontSize: badge * (number! > 99 ? 0.42 : 0.58),
+              height: 1,
+              fontWeight: FontWeight.w900));
+    } else if (bin.status != BinStatus.ok) {
+      badgeChild = Icon(statusIcon(bin.status), color: Colors.white, size: badge * 0.72);
     }
+
     // Skärmläsare: läs upp nummer, status och om korgen är tömd.
     final label = [
       if (isNext) 'Nästa',
+      'Papperskorg',
       if (number != null) 'nummer $number',
       bin.name,
       done ? 'tömd' : binStatusLabel(bin.status).toLowerCase(),
@@ -47,17 +62,45 @@ class BinPin extends StatelessWidget {
     return Semantics(
       label: label,
       excludeSemantics: true,
-      child: Container(
+      child: SizedBox(
         width: size,
         height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
-          shape: BoxShape.circle,
-          border: Border.all(color: isNext ? Colors.black : Colors.white, width: isNext ? 5 : 3),
-          boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 4, offset: Offset(0, 2))],
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              bottom: 0,
+              child: Container(
+                width: circle,
+                height: circle,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: bg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: isNext ? Colors.black : Colors.white, width: isNext ? 5 : 3),
+                  boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 4, offset: Offset(0, 2))],
+                ),
+                child: Icon(kBinIcon, color: fg, size: circle * 0.58),
+              ),
+            ),
+            if (badgeChild != null)
+              Positioned(
+                right: 0,
+                top: 0,
+                child: Container(
+                  width: badge,
+                  height: badge,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: badgeChild,
+                ),
+              ),
+          ],
         ),
-        child: inner,
       ),
     );
   }

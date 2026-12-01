@@ -68,11 +68,14 @@ def update_bin(bin_id: int, body: BinUpdate, _: Staff = Depends(require_admin), 
         _check_area(db, data["area_id"])
         if data["area_id"] != b.area_id:
             b.sort_order = None  # ny plats i ordningen sätts i det nya leget
+    # Admin-vyn skickar alltid med status. Bara en faktisk ändring räknas som en ny
+    # rapport, annars skulle ett namnbyte skriva över det personalen rapporterat offline.
+    status_changed = data.get("status") is not None and data["status"] != b.status
     for key, value in data.items():
         if key in {"name", "lat", "lng", "lock_method", "status", "active"} and value is None:
             continue  # dessa fält kan inte nollställas
         setattr(b, key, value)
-    if "status" in data and data["status"] is not None:
+    if status_changed:
         b.status_updated_at = utcnow()
     db.commit()
     db.refresh(b)

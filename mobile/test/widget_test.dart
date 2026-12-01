@@ -1,11 +1,29 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:korgrundan/models/models.dart';
 import 'package:korgrundan/services/local_router.dart';
+import 'package:korgrundan/theme.dart';
+import 'package:korgrundan/widgets/bin_widgets.dart';
 import 'package:latlong2/latlong.dart';
 
 Bin _bin(int id, double lat, double lng) => Bin(id: id, name: 'Korg $id', lat: lat, lng: lng);
 
 void main() {
+  testWidgets('en korg visas som papperskorg med numret i en bricka, och en bock när den är tömd', (t) async {
+    final b = _bin(1, 57.7, 11.96);
+    await t.pumpWidget(MaterialApp(
+      home: Row(children: [
+        BinPin(bin: b, done: false, number: 7),
+        BinPin(key: const Key('done'), bin: b, done: true, number: 8),
+      ]),
+    ));
+    expect(find.byIcon(kBinIcon), findsNWidgets(2));
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('8'), findsNothing, reason: 'tömd korg visar bock i stället för nummer');
+    expect(find.descendant(of: find.byKey(const Key('done')), matching: find.byIcon(Icons.check)), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Papperskorg, nummer 7, Korg 1, ok')), findsOneWidget);
+  });
+
   test('Bin JSON tur och retur', () {
     final b = Bin.fromJson({
       'id': 7,

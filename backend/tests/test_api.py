@@ -287,3 +287,71 @@ def test_purge_log_removes_old_entries_and_orphaned_archived_bins(client, capsys
     purge_log(365, dry_run=False)
     b = client.get(f"/api/bins/{new_bin}", headers=admin).json()
     assert b["last_emptied_at"] is None and b["last_emptied_by_name"] is None
+
+
+def _sync(client, headers, *ops):
+    r = client.post("/api/sync", json={"ops": list(ops)}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_undo_restores_fill_level(client):
+    """En full korg som bockas av av misstag ska vara full igen efter ångra."""
+    h = login(client, "anna")
+    b = _first_bin(client, h)
+    t0 = now() - timedelta(minutes=10)
+    _sync(client, h, {"id": "evt-fill-stat1", "type": "status", "bin_id": b["id"], "status": "full", "at": iso(t0)})
+    r = _sync(
+        client, h, {"id": "evt-fill-emp01", "type": "empty", "bin_id": b["id"], "at": iso(now() - timedelta(minutes=5))}
+    )
+    assert r["bins"][0]["status"] == "ok"
+    _sync(client, h, {"id": "evt-fill-undo1", "type": "undo_empty", "target_id": "evt-fill-emp01", "at": iso(now())})
+    got = client.get(f"/api/bins/{b['id']}", headers=h).json()
+    assert got["status"] == "full"
+    assert datetime.fromisoformat(got["status_updated_at"]) == t0
+    # samma ångra en gång till ändrar ingenting (idempotent)
+    _sync(client, h, {"id": "evt-fill-undo2", "type": "undo_empty", "target_id": "evt-fill-emp01", "at": iso(now())})
+    assert client.get(f"/api/bins/{b['id']}", headers=h).json()["status"] == "full"
+
+
+def test_undo_keeps_newer_status_report(client):
+    """Har någon rapporterat fyllnadsgrad efter tömningen gäller rapporten, även efter ångra."""
+    h = login(client, "anna")
+    b = _first_bin(client, h)
+    t = now() - timedelta(minutes=10)
+    _sync(client, h, {"id": "evt-keep-stat1", "type": "status", "bin_id": b["id"], "status": "full", "at": iso(t)})
+    _sync(client, h, {"id": "evt-keep-emp01", "type": "empty", "bin_id": b["id"], "at": iso(t + timedelta(minutes=2))})
+    _sync(
+        client,
+        h,
+        {
+            "id": "evt-keep-stat2",
+            "type": "status",
+            "bin_id": b["id"],
+            "status": "snart_full",
+            "at": iso(t + timedelta(minutes=4)),
+        },
+    )
+    _sync(client, h, {"id": "evt-keep-undo1", "type": "undo_empty", "target_id": "evt-keep-emp01", "at": iso(now())})
+    assert client.get(f"/api/bins/{b['id']}", headers=h).json()["status"] == "snart_full"
+
+
+def test_admin_save_without_status_change_keeps_offline_report(client):
+    """Admin byter namn på en korg. En rapport som personalen gjorde offline strax innan ska ändå gälla."""
+    admin = login(client, "admin")
+    h = login(client, "anna")
+    b = _first_bin(client, h)
+    other = "snart_full" if b["status"] != "snart_full" else "full"
+    reported = now() - timedelta(minutes=2)
+    r = client.patch(f"/api/bins/{b['id']}", json={"name": "Nytt namn", "status": b["status"]}, headers=admin)
+    assert r.status_code == 200
+    _sync(
+        client, h, {"id": "evt-adm-stat01", "type": "status", "bin_id": b["id"], "status": other, "at": iso(reported)}
+    )
+    assert client.get(f"/api/bins/{b['id']}", headers=h).json()["status"] == other
+    # en faktisk statusändring av admin räknas däremot som en ny rapport
+    client.patch(f"/api/bins/{b['id']}", json={"status": "ok"}, headers=admin)
+    _sync(
+        client, h, {"id": "evt-adm-stat02", "type": "status", "bin_id": b["id"], "status": other, "at": iso(reported)}
+    )
+    assert client.get(f"/api/bins/{b['id']}", headers=h).json()["status"] == "ok"

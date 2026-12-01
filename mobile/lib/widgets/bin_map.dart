@@ -9,7 +9,7 @@ import '../theme.dart';
 import 'bin_widgets.dart';
 import 'task_widgets.dart';
 
-/// Kartvy som bara visar det valda legets korgar, färgkodade efter status,
+/// Kartvy som bara visar det valda legets korgar som papperskorgsikoner i statusfärg,
 /// med nummer i tömningsordningen, och legets ytor där man plockar eller blåser skräp.
 class BinMap extends StatefulWidget {
   const BinMap({super.key});
@@ -98,8 +98,8 @@ class _BinMapState extends State<BinMap> {
       for (final b in sorted)
         Marker(
           point: b.point,
-          width: b.id == next?.id ? 68 : 54,
-          height: b.id == next?.id ? 68 : 54,
+          width: b.id == next?.id ? 76 : 64,
+          height: b.id == next?.id ? 76 : 64,
           child: GestureDetector(
             onTap: () => showBinSheet(context, b.id),
             child: BinPin(
@@ -107,7 +107,7 @@ class _BinMapState extends State<BinMap> {
               done: s.isDone(b),
               number: s.routeNumber(b),
               isNext: b.id == next?.id,
-              size: b.id == next?.id ? 68 : 54,
+              size: b.id == next?.id ? 76 : 64,
             ),
           ),
         ),
