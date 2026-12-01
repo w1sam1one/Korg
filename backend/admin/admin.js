@@ -21,7 +21,10 @@
     staff: [],
     bins: [],
     selectedId: null, // id för vald korg, 'new' för ny
-    placing: false,
+    mode: null, // null | 'bin' | 'binPlaced' | 'plocka' | 'blasa' | 'editTask'
+    tasks: [],
+    taskId: null, // vald yta: id, 'new' eller null
+    points: [], // [[lat, lng], ...] för ytan som redigeras
     dirtyPos: null,
   };
 
@@ -133,27 +136,6 @@
     return L.divIcon({ className: '', html: `<div class="${cls}">${BIN_SVG}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
   }
 
-  map.on('click', (ev) => {
-    if (!state.placing) return;
-    state.placing = false;
-    $('#place-hint').hidden = true;
-    const f = $('#bin-form');
-    f.lat.value = ev.latlng.lat.toFixed(6);
-    f.lng.value = ev.latlng.lng.toFixed(6);
-    drawNewMarker(ev.latlng);
-  });
-
-  let newMarker = null;
-  function drawNewMarker(latlng) {
-    if (newMarker) newMarker.remove();
-    newMarker = L.marker(latlng, { draggable: true, icon: pinIcon({ status: $('#bin-form').status.value }, true) }).addTo(map);
-    newMarker.on('dragend', () => {
-      const p = newMarker.getLatLng();
-      $('#bin-form').lat.value = p.lat.toFixed(6);
-      $('#bin-form').lng.value = p.lng.toFixed(6);
-    });
-  }
-
   function renderMap(fit) {
     markerLayer.clearLayers();
     markers.clear();
@@ -162,7 +144,7 @@
       const pos = selected && state.dirtyPos ? state.dirtyPos : [b.lat, b.lng];
       const m = L.marker(pos, { icon: pinIcon(b, selected), draggable: selected, title: b.name, zIndexOffset: selected ? 1000 : 0 });
       m.bindTooltip(esc(b.name));
-      m.on('click', () => selectBin(b.id));
+      m.on('click', () => { if (!state.mode || state.mode === 'binPlaced') selectBin(b.id); });
       if (selected) {
         m.on('dragend', () => {
           const p = m.getLatLng();
@@ -176,14 +158,39 @@
       m.addTo(markerLayer);
       markers.set(b.id, m);
     }
+    renderTasks();
     if (fit) {
-      const pts = filteredBins().map((b) => [b.lat, b.lng]);
+      const pts = [...filteredBins().map((b) => [b.lat, b.lng]), ...filteredTasks().flatMap((t) => t.polygon)];
       if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 17 });
       else if (pts.length === 1) map.setView(pts[0], 17);
     }
   }
 
-  // ------------------------------------------------------------------ Korgar
+  // ------------------------------------------------------------------ Korgar och ytor (fliken Karta)
+  // Admin väljer FÖRST vad som ska läggas till (korg, plocka skräp eller blås till sopmaskin)
+  // och klickar sedan i kartan. Utan ett valt läge gör ett klick i kartan ingenting, så att
+  // man inte kan råka lägga fel sak. Servern kontrollerar att bara admin får spara (require_admin).
+  const MODE_TEXT = {
+    bin: 'Ny korg: klicka i kartan där korgen står. Du kan dra den efteråt.',
+    binPlaced: 'Ny korg: dra den om det behövs, skriv namnet till vänster och tryck Spara korg.',
+    plocka: 'Ny yta, PLOCKA SKRÄP: klicka ut ytans hörn i kartan (minst 3). Skriv sedan namnet och tryck Spara yta.',
+    blasa: 'Ny yta, BLÅS TILL SOPMASKIN: klicka ut ytans hörn i kartan (minst 3). Skriv sedan namnet och tryck Spara yta.',
+    editTask: 'Ändra yta: klicka i kartan för att lägga till hörn, dra ett hörn för att flytta det.',
+  };
+  const taskLayer = L.layerGroup().addTo(map);
+  const vertexIcon = L.divIcon({ className: '', html: '<div class="vertex"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
+
+  // Olika streckmönster per uppgiftstyp, så att typen inte bara syns som färg.
+  function taskStyle(t, selected) {
+    const blasa = t.kind === 'blasa';
+    return {
+      color: blasa ? '#6a1b9a' : '#00695c',
+      weight: selected ? 5 : 3,
+      dashArray: blasa ? '10 6' : null,
+      fillOpacity: selected ? 0.35 : 0.2,
+    };
+  }
+
   function areaOptions(select, { all = false, none = true, noneLabel = '— Inget leg —' } = {}) {
     const cur = select.value;
     select.innerHTML =
@@ -193,15 +200,21 @@
     if ([...select.options].some((o) => o.value === cur)) select.value = cur;
   }
 
+  const search = () => $('#bin-search').value.trim().toLowerCase();
   function filteredBins() {
-    const q = $('#bin-search').value.trim().toLowerCase();
+    const q = search();
     return state.bins.filter((b) => !q || b.name.toLowerCase().includes(q));
+  }
+  function filteredTasks() {
+    const q = search();
+    return state.tasks.filter((t) => !q || t.name.toLowerCase().includes(q));
   }
 
   async function loadAreas() {
     state.areas = await api('GET', '/api/areas');
     areaOptions($('#bin-filter'), { all: true, noneLabel: 'Korgar utan leg' });
     areaOptions($('#bin-form').area_id);
+    areaOptions($('#task-form').area_id, { none: false });
     areaOptions($('#staff-form').default_area_id);
     areaOptions($('#log-filter').area_id, { all: true, none: false });
     areaOptions($('#plan-area'), { none: false });
@@ -210,40 +223,191 @@
   async function loadBins(fit = true) {
     const f = $('#bin-filter').value;
     const qs = f === 'all' ? '' : f === 'none' ? '?unassigned=true' : `?area_id=${encodeURIComponent(f)}`;
-    state.bins = await api('GET', `/api/bins${qs}`);
+    const [bins, tasks] = await Promise.all([
+      api('GET', `/api/bins${qs}`),
+      // Ytor hör alltid till ett leg, så "Korgar utan leg" har inga.
+      f === 'none' ? [] : api('GET', `/api/tasks${f === 'all' ? '' : `?area_id=${encodeURIComponent(f)}`}`),
+    ]);
+    state.bins = bins;
+    state.tasks = tasks;
     renderBinList();
     renderMap(fit);
   }
 
   function renderBinList() {
     const list = filteredBins();
-    $('#bin-count').textContent = `${list.length} korgar`;
-    $('#bin-list').innerHTML = list
-      .map(
-        (b) => `<li data-id="${b.id}" class="${b.id === state.selectedId ? 'selected' : ''}">
+    $('#bin-count').textContent = `(${list.length})`;
+    $('#bin-list').innerHTML = list.length
+      ? list
+          .map(
+            (b) => `<li data-id="${b.id}" class="${b.id === state.selectedId ? 'selected' : ''}">
           <span class="dot ${b.status}" title="${STATUS_LABEL[b.status]}"></span>
           <span class="name">${esc(b.name)}</span>
           <span class="muted small">${esc(b.area_name || 'inget leg')}</span></li>`
-      )
-      .join('');
+          )
+          .join('')
+      : '<li class="muted">Inga korgar här.</li>';
+    const tasks = filteredTasks();
+    $('#task-count').textContent = `(${tasks.length})`;
+    $('#task-list').innerHTML = tasks.length
+      ? tasks
+          .map(
+            (t) => `<li data-id="${t.id}" class="${t.id === state.taskId ? 'selected' : ''}">
+              <span class="kind ${t.kind}">${esc(KIND_LABEL[t.kind])}</span>
+              <span class="name">${esc(t.name)}</span></li>`
+          )
+          .join('')
+      : '<li class="muted">Inga ytor här.</li>';
   }
   $('#bin-list').addEventListener('click', (ev) => {
-    const li = ev.target.closest('li');
+    const li = ev.target.closest('li[data-id]');
     if (li) selectBin(Number(li.dataset.id), true);
   });
+  $('#task-list').addEventListener('click', (ev) => {
+    const li = ev.target.closest('li[data-id]');
+    if (li) selectTask(Number(li.dataset.id), true);
+  });
   $('#bin-search').addEventListener('input', () => { renderBinList(); renderMap(false); });
-  $('#bin-filter').addEventListener('change', guard(() => { closeForm(); return loadBins(true); }));
+  $('#bin-filter').addEventListener('change', guard(() => { closeAll(); return loadBins(true); }));
+
+  // ---- Läge: vad gör ett klick i kartan just nu?
+  function setMode(mode) {
+    state.mode = mode;
+    $$('.add-btn').forEach((b) => {
+      const on = b.dataset.mode === mode || (mode === 'binPlaced' && b.dataset.mode === 'bin');
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('#mode-banner').hidden = !mode;
+    $('#mode-text').textContent = mode ? MODE_TEXT[mode] : '';
+    $('#mode-undo').hidden = !(mode === 'plocka' || mode === 'blasa' || mode === 'editTask');
+    $('#map').classList.toggle('placing', mode === 'bin' || mode === 'plocka' || mode === 'blasa' || mode === 'editTask');
+  }
+
+  map.on('click', (ev) => {
+    const lat = Number(ev.latlng.lat.toFixed(6)), lng = Number(ev.latlng.lng.toFixed(6));
+    if (state.mode === 'bin') {
+      const f = $('#bin-form');
+      f.lat.value = lat;
+      f.lng.value = lng;
+      drawNewMarker([lat, lng]);
+      setMode('binPlaced');
+      f.name.focus();
+    } else if (state.mode === 'plocka' || state.mode === 'blasa' || state.mode === 'editTask') {
+      if (state.points.length >= 200) { toast('En yta kan ha högst 200 hörn.'); return; }
+      state.points.push([lat, lng]);
+      renderMap(false);
+    }
+    // Inget läge valt: klicket gör ingenting.
+  });
+
+  let newMarker = null;
+  function drawNewMarker(latlng) {
+    if (newMarker) newMarker.remove();
+    newMarker = L.marker(latlng, { draggable: true, icon: pinIcon({ status: $('#bin-form').status.value }, true) }).addTo(map);
+    newMarker.on('dragend', () => {
+      const p = newMarker.getLatLng();
+      $('#bin-form').lat.value = p.lat.toFixed(6);
+      $('#bin-form').lng.value = p.lng.toFixed(6);
+    });
+  }
+
+  function renderTasks() {
+    taskLayer.clearLayers();
+    for (const t of filteredTasks()) {
+      if (t.id === state.taskId) continue; // den som redigeras ritas nedan
+      L.polygon(t.polygon, taskStyle(t, false))
+        .bindTooltip(`${esc(KIND_LABEL[t.kind])}: ${esc(t.name)}`)
+        .on('click', (ev) => {
+          // Under ritning räknas klicket som ett nytt hörn (klicket bubblar vidare till kartan),
+          // inte som att välja en annan yta.
+          if (state.mode) return;
+          // Annars väljs ytan, och klicket får inte nå kartan (då blev det ett hörn för mycket).
+          L.DomEvent.stopPropagation(ev);
+          selectTask(t.id);
+        })
+        .addTo(taskLayer);
+    }
+    if (state.taskId == null) return;
+    const kind = $('#task-form').kind.value;
+    if (state.points.length >= 2) L.polygon(state.points, { ...taskStyle({ kind }, true), interactive: false }).addTo(taskLayer);
+    state.points.forEach((p, i) => {
+      const m = L.marker(p, { icon: vertexIcon, draggable: true, title: `Hörn ${i + 1}` }).addTo(taskLayer);
+      m.on('dragend', () => {
+        const ll = m.getLatLng();
+        state.points[i] = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
+        renderMap(false);
+      });
+    });
+    const n = state.points.length;
+    $('#task-points').textContent = n < 3 ? `${n} hörn klickade. Minst 3 behövs.` : `${n} hörn klickade. Ytan är klar att spara.`;
+  }
+
+  function closeAll() {
+    state.selectedId = null;
+    state.dirtyPos = null;
+    state.taskId = null;
+    state.points = [];
+    if (newMarker) { newMarker.remove(); newMarker = null; }
+    $('#bin-form').hidden = true;
+    $('#task-form').hidden = true;
+    setMode(null);
+    renderBinList();
+    renderMap(false);
+  }
+  $('#bin-cancel').addEventListener('click', closeAll);
+  $('#task-cancel').addEventListener('click', closeAll);
+  $('#mode-cancel').addEventListener('click', closeAll);
+  $('#mode-undo').addEventListener('click', () => { state.points.pop(); renderMap(false); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && state.mode) closeAll(); });
+
+  // Den leg som nya saker hamnar i: det som visas, annars inget (korg) eller det första (yta).
+  function currentLeg() {
+    const f = $('#bin-filter').value;
+    return f === 'all' || f === 'none' ? null : f;
+  }
+
+  $$('.add-btn').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mode;
+      closeAll();
+      if (mode === 'bin') {
+        const f = $('#bin-form');
+        f.reset();
+        state.selectedId = 'new';
+        f.hidden = false;
+        $('#bin-form-title').textContent = 'Ny korg';
+        $('#bin-meta').textContent = '';
+        $('#bin-delete').hidden = true;
+        f.area_id.value = currentLeg() || 'none';
+        f.lock_method.value = 'nyckel';
+      } else {
+        if (!state.areas.length) { toast('Skapa ett leg först (fliken Leg).'); return; }
+        const f = $('#task-form');
+        f.reset();
+        state.taskId = 'new';
+        state.points = [];
+        f.hidden = false;
+        f.kind.value = mode;
+        f.area_id.value = currentLeg() || String(state.areas[0].id);
+        $('#task-form-title').textContent = 'Ny yta';
+        $('#task-kind-label').textContent = KIND_LABEL[mode];
+        $('#task-kind-label').className = `kind-big ${mode}`;
+        $('#task-meta').textContent = '';
+        $('#task-delete').hidden = true;
+      }
+      setMode(mode);
+      renderMap(false);
+    })
+  );
 
   function selectBin(id, pan = false) {
     const b = state.bins.find((x) => x.id === id);
     if (!b) return;
-    if (newMarker) { newMarker.remove(); newMarker = null; }
+    closeAll();
     state.selectedId = id;
-    state.dirtyPos = null;
-    state.placing = false;
     const f = $('#bin-form');
     f.hidden = false;
-    $('#place-hint').hidden = true;
     $('#bin-form-title').textContent = `Korg #${b.id}`;
     f.name.value = b.name;
     f.area_id.value = b.area_id == null ? 'none' : String(b.area_id);
@@ -251,41 +415,46 @@
     f.lock_method.value = b.lock_method;
     f.lat.value = b.lat;
     f.lng.value = b.lng;
-    $('#bin-meta').textContent = b.last_emptied_at
-      ? `Senast tömd ${fmt(b.last_emptied_at)} av ${b.last_emptied_by_name || 'okänd'}`
-      : 'Ingen tömning registrerad';
+    $('#bin-meta').textContent =
+      (b.last_emptied_at ? `Senast tömd ${fmt(b.last_emptied_at)} av ${b.last_emptied_by_name || 'okänd'}. ` : 'Ingen tömning registrerad. ') +
+      'Dra korgen i kartan för att flytta den.';
     $('#bin-delete').hidden = false;
     renderBinList();
     renderMap(false);
     if (pan) map.setView([b.lat, b.lng], Math.max(map.getZoom(), 17));
   }
 
-  function closeForm() {
-    state.selectedId = null;
-    state.dirtyPos = null;
-    state.placing = false;
-    if (newMarker) { newMarker.remove(); newMarker = null; }
-    $('#bin-form').hidden = true;
+  function selectTask(id, pan = false) {
+    const t = state.tasks.find((x) => x.id === id);
+    if (!t) return;
+    closeAll();
+    state.taskId = id;
+    state.points = t.polygon.map((p) => [...p]);
+    const f = $('#task-form');
+    f.hidden = false;
+    $('#task-form-title').textContent = 'Ändra yta';
+    $('#task-kind-label').textContent = KIND_LABEL[t.kind];
+    $('#task-kind-label').className = `kind-big ${t.kind}`;
+    f.kind.value = t.kind;
+    f.name.value = t.name;
+    f.note.value = t.note;
+    f.area_id.value = t.area_id == null ? String(state.areas[0]?.id ?? '') : String(t.area_id);
+    f.sort_order.value = t.sort_order ?? '';
+    $('#task-meta').textContent = t.last_done_at
+      ? `Senast klar ${fmt(t.last_done_at)} av ${t.last_done_by_name || 'okänd'}`
+      : 'Inte utförd än';
+    $('#task-delete').hidden = false;
+    setMode('editTask');
     renderBinList();
     renderMap(false);
+    if (pan) map.fitBounds(t.polygon, { padding: [60, 60], maxZoom: 18 });
   }
-  $('#bin-cancel').addEventListener('click', closeForm);
 
-  $('#new-bin').addEventListener('click', () => {
-    closeForm();
-    const f = $('#bin-form');
-    f.reset();
-    state.selectedId = 'new';
-    state.placing = true;
-    f.hidden = false;
-    $('#bin-form-title').textContent = 'Ny korg';
-    $('#place-hint').hidden = false;
-    $('#bin-meta').textContent = '';
-    $('#bin-delete').hidden = true;
-    const filt = $('#bin-filter').value;
-    f.area_id.value = filt === 'all' ? 'none' : filt;
-    f.lock_method.value = 'nyckel';
-    f.name.focus();
+  $('#task-form').kind.addEventListener('change', () => {
+    const k = $('#task-form').kind.value;
+    $('#task-kind-label').textContent = KIND_LABEL[k];
+    $('#task-kind-label').className = `kind-big ${k}`;
+    renderMap(false);
   });
 
   // Ändrade koordinater i fälten flyttar markören direkt.
@@ -294,7 +463,7 @@
       const f = $('#bin-form');
       const lat = parseFloat(f.lat.value), lng = parseFloat(f.lng.value);
       if (Number.isNaN(lat) || Number.isNaN(lng)) return;
-      if (state.selectedId === 'new') drawNewMarker([lat, lng]);
+      if (state.selectedId === 'new') { drawNewMarker([lat, lng]); setMode('binPlaced'); }
       else { state.dirtyPos = [lat, lng]; renderMap(false); }
     })
   );
@@ -302,6 +471,7 @@
   $('#bin-form').addEventListener('submit', guard(async (ev) => {
     ev.preventDefault();
     const f = ev.target;
+    if (!f.lat.value || !f.lng.value) throw new Error('Klicka i kartan där korgen står.');
     const body = {
       name: f.name.value.trim(),
       area_id: f.area_id.value === 'none' ? null : Number(f.area_id.value),
@@ -310,17 +480,14 @@
       lat: Number(f.lat.value),
       lng: Number(f.lng.value),
     };
-    if (!f.lat.value || !f.lng.value) throw new Error('Klicka i kartan för att placera korgen.');
     const saved = state.selectedId === 'new'
       ? await api('POST', '/api/bins', body)
       : await api('PATCH', `/api/bins/${state.selectedId}`, body);
-    toast(`Sparat: ${saved.name}`);
-    if (newMarker) { newMarker.remove(); newMarker = null; }
-    state.dirtyPos = null;
+    toast(`Korgen sparades: ${saved.name}`);
+    closeAll();
     await loadAreas();
     await loadBins(false);
     if (state.bins.some((b) => b.id === saved.id)) selectBin(saved.id);
-    else closeForm();
   }));
 
   $('#bin-delete').addEventListener('click', guard(async () => {
@@ -328,10 +495,54 @@
     if (!b || !confirm(`Ta bort "${b.name}"?\n\nOm korgen har tömningshistorik arkiveras den i stället, så att loggen finns kvar.`)) return;
     const r = await api('DELETE', `/api/bins/${b.id}`);
     toast(r.archived ? 'Korgen arkiverades (historiken finns kvar).' : 'Korgen togs bort.');
-    closeForm();
+    closeAll();
     await loadAreas();
     await loadBins(false);
   }));
+
+  $('#task-form').addEventListener('submit', guard(async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    if (state.points.length < 3) throw new Error('Klicka ut ytans hörn i kartan först (minst 3).');
+    const body = {
+      kind: f.kind.value,
+      name: f.name.value.trim(),
+      note: f.note.value.trim(),
+      area_id: Number(f.area_id.value),
+      sort_order: f.sort_order.value ? Number(f.sort_order.value) : null,
+      polygon: state.points,
+    };
+    const saved = state.taskId === 'new'
+      ? await api('POST', '/api/tasks', body)
+      : await api('PATCH', `/api/tasks/${state.taskId}`, body);
+    toast(`Ytan sparades: ${saved.name}`);
+    closeAll();
+    await loadBins(false);
+  }));
+
+  $('#task-delete').addEventListener('click', guard(async () => {
+    const t = state.tasks.find((x) => x.id === state.taskId);
+    if (!t || !confirm(`Ta bort ytan "${t.name}"?\n\nHar den utförda uppgifter i loggen arkiveras den i stället, så att loggen finns kvar.`)) return;
+    const r = await api('DELETE', `/api/tasks/${t.id}`);
+    toast(r.archived ? 'Ytan arkiverades (historiken finns kvar).' : 'Ytan togs bort.');
+    closeAll();
+    await loadBins(false);
+  }));
+
+  // Knappen "+ Korg" visar samma papperskorgssymbol som kartan.
+  $$('.add-btn .sym-bin').forEach((el) => { el.innerHTML = BIN_SVG; });
+
+  // Förklaring i kartans hörn: vad som är korg och vad som är yta.
+  const legend = L.control({ position: 'bottomleft' });
+  legend.onAdd = () => {
+    const div = L.DomUtil.create('div', 'legend');
+    div.innerHTML = `<strong>Förklaring</strong>
+      <div><span class="sym sym-bin" aria-hidden="true">${BIN_SVG}</span> Korg</div>
+      <div><span class="sym sym-plocka" aria-hidden="true"></span> Plocka skräp (heldragen kant)</div>
+      <div><span class="sym sym-blasa" aria-hidden="true"></span> Blås till sopmaskin (streckad kant)</div>`;
+    return div;
+  };
+  legend.addTo(map);
 
   // ------------------------------------------------------------------ Leg
   function renderAreas() {
@@ -372,17 +583,14 @@
     await loadBins(false);
   }));
 
-  // ------------------------------------------------------------------ Ordning och ytor
-  // Admin bestämmer tömningsordningen i ett leg och ritar ytor där personalen plockar
-  // eller blåser skräp. Servern kontrollerar att bara admin får spara (require_admin).
+  // ------------------------------------------------------------------ Ordning
+  // Admin bestämmer tömningsordningen i ett leg. Servern kontrollerar att bara admin får spara.
   const plan = {
     areaId: null,
     bins: [], // korgar i leget
     order: [], // korg-id i den ordning admin ser just nu (osparad)
     savedOrder: [],
-    tasks: [],
-    taskId: null, // vald yta: id, 'new' eller null
-    points: [], // [[lat, lng], ...] för ytan som redigeras
+    tasks: [], // visas bara som bakgrund på kartan
   };
   const planLayer = L.layerGroup().addTo(planMap);
 
@@ -395,19 +603,6 @@
       iconAnchor: [17, 17],
     });
   }
-  const vertexIcon = L.divIcon({ className: '', html: '<div class="vertex"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
-
-  // Olika streckmönster per uppgiftstyp, så att typen inte bara syns som färg.
-  function taskStyle(t, selected) {
-    const blasa = t.kind === 'blasa';
-    return {
-      color: blasa ? '#6a1b9a' : '#00695c',
-      weight: selected ? 5 : 3,
-      dashArray: blasa ? '10 6' : null,
-      fillOpacity: selected ? 0.35 : 0.2,
-    };
-  }
-
   async function loadPlan() {
     const sel = $('#plan-area');
     if (!sel.value && state.areas.length) sel.value = String(state.areas[0].id);
@@ -421,7 +616,6 @@
     // Korgar utan plats läggs sist (i namnordning, som servern skickar dem).
     plan.order = bins.map((b) => b.id);
     plan.tasks = tasks;
-    if (changed) closeTaskForm(false);
     renderPlan(changed);
   }
   $('#plan-area').addEventListener('change', guard(loadPlan));
@@ -450,43 +644,16 @@
           ? 'Du har ändrat ordningen. Glöm inte att spara.'
           : 'Ordningen är sparad.';
 
-    $('#task-list').innerHTML = plan.tasks.length
-      ? plan.tasks
-          .map(
-            (t) => `<li data-id="${t.id}" class="${t.id === plan.taskId ? 'selected' : ''}">
-              <span class="kind ${t.kind}">${esc(KIND_LABEL[t.kind])}</span>
-              <span class="name">${esc(t.name)}</span></li>`
-          )
-          .join('')
-      : '<li class="muted">Inga ytor i det här leget.</li>';
-
     planLayer.clearLayers();
+    for (const t of plan.tasks) {
+      L.polygon(t.polygon, { ...taskStyle(t, false), interactive: false }).addTo(planLayer);
+    }
     plan.order.forEach((id, i) => {
       const b = byId.get(id);
       L.marker([b.lat, b.lng], { icon: numberIcon(i + 1), title: b.name }).bindTooltip(`${i + 1}. ${esc(b.name)}`).addTo(planLayer);
     });
-    for (const t of plan.tasks) {
-      if (t.id === plan.taskId) continue; // den som redigeras ritas nedan
-      L.polygon(t.polygon, taskStyle(t, false))
-        .bindTooltip(`${esc(KIND_LABEL[t.kind])}: ${esc(t.name)}`)
-        .on('click', () => selectTask(t.id))
-        .addTo(planLayer);
-    }
-    if (plan.taskId != null) {
-      const kind = $('#task-form').kind.value;
-      if (plan.points.length >= 2) L.polygon(plan.points, taskStyle({ kind }, true)).addTo(planLayer);
-      plan.points.forEach((p, i) => {
-        const m = L.marker(p, { icon: vertexIcon, draggable: true, title: `Hörn ${i + 1}` }).addTo(planLayer);
-        m.on('dragend', () => {
-          const ll = m.getLatLng();
-          plan.points[i] = [ll.lat, ll.lng];
-          renderPlan();
-        });
-      });
-      $('#task-points').textContent = `${plan.points.length} hörn ritade${plan.points.length < 3 ? ' (minst 3 behövs)' : ''}.`;
-    }
     if (fit) {
-      const pts = [...plan.bins.map((b) => [b.lat, b.lng]), ...plan.tasks.flatMap((t) => t.polygon)];
+      const pts = plan.bins.map((b) => [b.lat, b.lng]);
       if (pts.length > 1) planMap.fitBounds(pts, { padding: [40, 40], maxZoom: 17 });
       else if (pts.length === 1) planMap.setView(pts[0], 17);
     }
@@ -518,92 +685,6 @@
     await api('PUT', `/api/areas/${plan.areaId}/order`, { bin_ids: [] });
     toast('Ordningen togs bort.');
     await loadAreas();
-    await loadPlan();
-  }));
-
-  // Ytor
-  $('#task-list').addEventListener('click', (ev) => {
-    const li = ev.target.closest('li[data-id]');
-    if (li) selectTask(Number(li.dataset.id), true);
-  });
-
-  function selectTask(id, pan = false) {
-    const t = plan.tasks.find((x) => x.id === id);
-    if (!t) return;
-    plan.taskId = id;
-    plan.points = t.polygon.map((p) => [...p]);
-    const f = $('#task-form');
-    f.hidden = false;
-    $('#task-form-title').textContent = 'Ändra yta';
-    f.kind.value = t.kind;
-    f.name.value = t.name;
-    f.note.value = t.note;
-    f.sort_order.value = t.sort_order ?? '';
-    $('#task-meta').textContent = t.last_done_at
-      ? `Senast klar ${fmt(t.last_done_at)} av ${t.last_done_by_name || 'okänd'}`
-      : 'Inte utförd än';
-    $('#task-delete').hidden = false;
-    renderPlan();
-    if (pan) planMap.fitBounds(t.polygon, { padding: [60, 60], maxZoom: 18 });
-  }
-
-  function closeTaskForm(render = true) {
-    plan.taskId = null;
-    plan.points = [];
-    $('#task-form').hidden = true;
-    if (render) renderPlan();
-  }
-  $('#task-cancel').addEventListener('click', () => closeTaskForm());
-
-  $('#new-task').addEventListener('click', () => {
-    if (!plan.areaId) { toast('Skapa ett leg först.'); return; }
-    const f = $('#task-form');
-    f.reset();
-    plan.taskId = 'new';
-    plan.points = [];
-    f.hidden = false;
-    $('#task-form-title').textContent = 'Ny yta';
-    $('#task-meta').textContent = '';
-    $('#task-delete').hidden = true;
-    renderPlan();
-    f.name.focus();
-  });
-  $('#task-form').kind.addEventListener('change', () => renderPlan());
-
-  planMap.on('click', (ev) => {
-    if (plan.taskId == null) return;
-    if (plan.points.length >= 200) { toast('En yta kan ha högst 200 hörn.'); return; }
-    plan.points.push([Number(ev.latlng.lat.toFixed(6)), Number(ev.latlng.lng.toFixed(6))]);
-    renderPlan();
-  });
-  $('#task-undo-point').addEventListener('click', () => { plan.points.pop(); renderPlan(); });
-  $('#task-clear-points').addEventListener('click', () => { plan.points = []; renderPlan(); });
-
-  $('#task-form').addEventListener('submit', guard(async (ev) => {
-    ev.preventDefault();
-    const f = ev.target;
-    if (plan.points.length < 3) throw new Error('Rita ytan: klicka minst 3 hörn i kartan.');
-    const body = {
-      kind: f.kind.value,
-      name: f.name.value.trim(),
-      note: f.note.value.trim(),
-      sort_order: f.sort_order.value ? Number(f.sort_order.value) : null,
-      polygon: plan.points,
-    };
-    const saved = plan.taskId === 'new'
-      ? await api('POST', '/api/tasks', { ...body, area_id: plan.areaId })
-      : await api('PATCH', `/api/tasks/${plan.taskId}`, body);
-    toast(`Sparat: ${saved.name}`);
-    await loadPlan();
-    selectTask(saved.id);
-  }));
-
-  $('#task-delete').addEventListener('click', guard(async () => {
-    const t = plan.tasks.find((x) => x.id === plan.taskId);
-    if (!t || !confirm(`Ta bort ytan "${t.name}"?\n\nHar den utförda uppgifter i loggen arkiveras den i stället, så att loggen finns kvar.`)) return;
-    const r = await api('DELETE', `/api/tasks/${t.id}`);
-    toast(r.archived ? 'Ytan arkiverades (historiken finns kvar).' : 'Ytan togs bort.');
-    closeTaskForm(false);
     await loadPlan();
   }));
 

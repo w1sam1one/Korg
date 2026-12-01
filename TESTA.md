@@ -72,15 +72,18 @@ testtömningar ska skapas.
 Gå igenom listan och bocka av:
 
 - [ ] Logga in som `anna` → nekas ("saknar admin-behörighet"). Logga in som `admin` → fungerar.
-- [ ] **+ Ny korg** → klicka i kartan → spara. Korgen syns i listan och på kartan.
+- [ ] Fliken **Karta**: klicka i kartan utan att ha valt något → ingenting händer.
+- [ ] **+ Korg** → remsan överst säger "klicka i kartan där korgen står" → klicka → skriv namn → **Spara korg**.
+      Korgen syns i listan och på kartan. **Avbryt** (eller Esc) stänger utan att spara.
 - [ ] Välj en korg och **dra den** på kartan → koordinaterna ändras → Spara.
 - [ ] Byt leg på en korg → filtret på det gamla leget visar en korg mindre.
 - [ ] Ta bort en ny korg → raderas. Ta bort en korg som har tömts → *arkiveras* (historiken finns kvar).
 - [ ] Leg: skapa, byt namn, ta bort (korgarna blir "utan leg").
-- [ ] **Ordning och ytor** → välj Centrum Nord → flytta korgar med ▲ ▼ → **Spara ordning**. Numren på
+- [ ] **+ Blås till sopmaskin** → klicka 4 hörn i kartan → skriv namn → **Spara yta**. Ytan syns med streckad
+      kant och i listan **Ytor**. **+ Plocka skräp** ger heldragen kant. Klicka på en yta → dra ett hörn → spara.
+      Ta bort en yta utan historik → raderas. Förklaringen i kartans hörn visar korg, plocka och blås.
+- [ ] Fliken **Ordning** → välj Centrum Nord → flytta korgar med ▲ ▼ → **Spara ordning**. Numren på
       kartan följer. Fliken **Leg** visar "Ordning satt: Ja".
-- [ ] **+ Ny yta** → välj *Blås skräp till sopmaskin* → skriv namn → klicka 4 hörn i kartan → Spara.
-      Ytan syns med streckad kant. Dra ett hörn och spara igen. Ta bort en yta utan historik → raderas.
 - [ ] Personal: skapa en person med ordinarie leg. Byt lösenord på `anna` → hennes app loggas ut.
 - [ ] Logg: filtrera på leg/person/datum → **Exportera CSV** → öppna i LibreOffice/Excel.
       Å, ä och ö ska visas rätt.

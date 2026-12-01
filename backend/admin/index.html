@@ -24,8 +24,8 @@
     <header class="topbar">
       <strong class="brand">Korgrundan</strong>
       <nav class="tabs" role="tablist">
-        <button role="tab" data-tab="bins" class="active">Korgar</button>
-        <button role="tab" data-tab="plan">Ordning och ytor</button>
+        <button role="tab" data-tab="bins" class="active">Karta</button>
+        <button role="tab" data-tab="plan">Ordning</button>
         <button role="tab" data-tab="areas">Leg</button>
         <button role="tab" data-tab="staff">Personal</button>
         <button role="tab" data-tab="log">Logg</button>
@@ -36,20 +36,30 @@
     </header>
     <div id="toast" class="toast" role="status" hidden></div>
 
-    <!-- KORGAR -->
+    <!-- KARTA: korgar och ytor -->
     <main id="tab-bins" class="tab bins-layout">
       <aside class="sidebar">
-        <div class="row">
-          <select id="bin-filter" aria-label="Visa leg"></select>
-          <button id="new-bin" class="primary">+ Ny korg</button>
-        </div>
-        <input id="bin-search" type="search" placeholder="Sök korg…" aria-label="Sök korg">
-        <p id="bin-count" class="muted small"></p>
-        <ul id="bin-list" class="list"></ul>
+        <label>Visa leg <select id="bin-filter" aria-label="Visa leg"></select></label>
 
+        <section class="card add-card" aria-labelledby="add-title">
+          <h2 id="add-title">Lägg till på kartan</h2>
+          <p class="hint">Välj först vad du vill lägga till. Klicka sedan i kartan.</p>
+          <div class="add-buttons">
+            <button type="button" class="add-btn" data-mode="bin">
+              <span class="sym sym-bin" aria-hidden="true"></span><span>+ Korg</span>
+            </button>
+            <button type="button" class="add-btn" data-mode="plocka">
+              <span class="sym sym-plocka" aria-hidden="true"></span><span>+ Plocka skräp</span>
+            </button>
+            <button type="button" class="add-btn" data-mode="blasa">
+              <span class="sym sym-blasa" aria-hidden="true"></span><span>+ Blås till sopmaskin</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Formulär för korg -->
         <form id="bin-form" class="card" hidden>
           <h2 id="bin-form-title">Korg</h2>
-          <p id="place-hint" class="hint" hidden>Klicka i kartan där korgen står.</p>
           <label>Namn / plats <input name="name" required maxlength="200"></label>
           <label>Leg <select name="area_id"></select></label>
           <div class="grid2">
@@ -69,24 +79,63 @@
             <label>Latitud <input name="lat" type="number" step="any" required></label>
             <label>Longitud <input name="lng" type="number" step="any" required></label>
           </div>
-          <p class="hint">Dra i den markerade korgen på kartan för att korrigera positionen.</p>
           <p id="bin-meta" class="muted small"></p>
           <div class="row">
-            <button type="submit" class="primary">Spara</button>
+            <button type="submit" class="primary">Spara korg</button>
             <button type="button" id="bin-cancel" class="ghost">Avbryt</button>
             <span class="spacer"></span>
             <button type="button" id="bin-delete" class="danger">Ta bort</button>
           </div>
         </form>
+
+        <!-- Formulär för yta -->
+        <form id="task-form" class="card" hidden>
+          <h2 id="task-form-title">Yta</h2>
+          <p id="task-kind-label" class="kind-big"></p>
+          <label>Namn <input name="name" required maxlength="200" placeholder="t.ex. Brunnsparken, gräsytan"></label>
+          <label>Leg <select name="area_id" required></select></label>
+          <label>Instruktion (valfri) <input name="note" maxlength="500" placeholder="t.ex. Innan sopmaskinen kommer kl 7"></label>
+          <details>
+            <summary>Fler val</summary>
+            <label>Ändra uppgift
+              <select name="kind">
+                <option value="plocka">Plocka skräp</option>
+                <option value="blasa">Blås skräp till sopmaskin</option>
+              </select>
+            </label>
+            <label>Plats i personalens lista (valfri) <input name="sort_order" type="number" min="1" max="10000" step="1"></label>
+          </details>
+          <p id="task-points" class="muted small"></p>
+          <p id="task-meta" class="muted small"></p>
+          <div class="row">
+            <button type="submit" class="primary">Spara yta</button>
+            <button type="button" id="task-cancel" class="ghost">Avbryt</button>
+            <span class="spacer"></span>
+            <button type="button" id="task-delete" class="danger">Ta bort</button>
+          </div>
+        </form>
+
+        <input id="bin-search" type="search" placeholder="Sök korg eller yta…" aria-label="Sök korg eller yta">
+        <h2 class="list-title">Korgar <span id="bin-count" class="muted small"></span></h2>
+        <ul id="bin-list" class="list"></ul>
+        <h2 class="list-title">Ytor <span id="task-count" class="muted small"></span></h2>
+        <ul id="task-list" class="list"></ul>
       </aside>
-      <div id="map" class="map" aria-label="Karta"></div>
+      <div class="map-wrap">
+        <!-- Remsan säger vad ett klick i kartan gör just nu. -->
+        <div id="mode-banner" class="mode-banner" role="status" hidden>
+          <span id="mode-text" class="mode-text"></span>
+          <button type="button" id="mode-undo" class="ghost" hidden>Ta bort senaste hörnet</button>
+          <button type="button" id="mode-cancel">Avbryt</button>
+        </div>
+        <div id="map" class="map" aria-label="Karta"></div>
+      </div>
     </main>
 
-    <!-- ORDNING OCH YTOR -->
+    <!-- ORDNING -->
     <main id="tab-plan" class="tab bins-layout" hidden>
       <aside class="sidebar">
         <label>Leg <select id="plan-area" aria-label="Välj leg"></select></label>
-
         <section class="card">
           <h2>Tömningsordning</h2>
           <p class="hint">Personalen tömmer korgarna i den här ordningen. Flytta med pilarna och spara.</p>
@@ -99,43 +148,8 @@
             <button id="order-clear" class="danger">Ta bort ordningen</button>
           </div>
         </section>
-
-        <section class="card">
-          <div class="row">
-            <h2 class="grow">Ytor med uppgifter</h2>
-            <button id="new-task" class="primary">+ Ny yta</button>
-          </div>
-          <p class="hint">Ytor där personalen ska plocka skräp eller blåsa skräp till sopmaskinen.</p>
-          <ul id="task-list" class="list"></ul>
-        </section>
-
-        <form id="task-form" class="card" hidden>
-          <h2 id="task-form-title">Yta</h2>
-          <label>Uppgift
-            <select name="kind">
-              <option value="plocka">Plocka skräp</option>
-              <option value="blasa">Blås skräp till sopmaskin</option>
-            </select>
-          </label>
-          <label>Namn <input name="name" required maxlength="200" placeholder="t.ex. Brunnsparken, gräsytan"></label>
-          <label>Instruktion (valfri) <input name="note" maxlength="500" placeholder="t.ex. Innan sopmaskinen kommer kl 7"></label>
-          <label>Plats i listan (valfri) <input name="sort_order" type="number" min="1" max="10000" step="1"></label>
-          <p class="hint">Klicka i kartan för att rita ytans hörn (minst 3). Dra i ett hörn för att flytta det.</p>
-          <p id="task-points" class="muted small"></p>
-          <div class="row">
-            <button type="button" id="task-undo-point" class="ghost">Ta bort senaste hörnet</button>
-            <button type="button" id="task-clear-points" class="ghost">Rita om</button>
-          </div>
-          <p id="task-meta" class="muted small"></p>
-          <div class="row">
-            <button type="submit" class="primary">Spara</button>
-            <button type="button" id="task-cancel" class="ghost">Avbryt</button>
-            <span class="spacer"></span>
-            <button type="button" id="task-delete" class="danger">Ta bort</button>
-          </div>
-        </form>
       </aside>
-      <div id="plan-map" class="map" aria-label="Karta över leget"></div>
+      <div id="plan-map" class="map" aria-label="Karta med tömningsordningen"></div>
     </main>
 
     <!-- LEG -->

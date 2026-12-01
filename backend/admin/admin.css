@@ -153,3 +153,58 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .num-badge { position: absolute; top: -10px; right: -12px; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 4px; border-radius: 10px; display: grid; place-items: center; background: #111; color: #fff; font-weight: 800; font-size: 12px; line-height: 1; border: 2px solid #fff; }
 .vertex { width: 16px; height: 16px; border-radius: 3px; background: #fff; border: 3px solid #111; cursor: move; }
 .sidebar .card .row { flex-wrap: wrap; }
+
+/* Fliken Karta: välj först vad som ska läggas till, klicka sedan i kartan */
+.add-card h2 { margin-bottom: 4px; }
+.add-buttons { display: flex; flex-direction: column; gap: 8px; }
+.add-btn {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 64px; padding: 10px 14px; font-size: 17px; font-weight: 700; text-align: left;
+  border: 2px solid var(--line);
+}
+.add-btn:hover { border-color: var(--primary); }
+.add-btn.active { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--surface)); box-shadow: inset 0 0 0 2px var(--primary); }
+.add-btn.active::after { content: "VALD"; margin-left: auto; font-size: 12px; font-weight: 800; letter-spacing: 1px; color: var(--primary); }
+
+/* Symboler: korg = papperskorg i rund bricka, yta = fyrkant (heldragen = plocka, streckad = blås). */
+.sym { display: inline-block; width: 26px; height: 26px; flex-shrink: 0; vertical-align: middle; box-sizing: border-box; }
+.sym-bin { border-radius: 50%; background: var(--ok); border: 3px solid #fff; box-shadow: 0 0 0 1px #0006; display: inline-grid; place-items: center; }
+.sym-plocka { border-radius: 4px; border: 3px solid #00695c; background: rgba(0, 105, 92, 0.25); }
+.sym-blasa { border-radius: 4px; border: 3px dashed #6a1b9a; background: rgba(106, 27, 154, 0.2); }
+
+.list-title { margin: 8px 0 0; font-size: 15px; }
+
+.map-wrap { position: relative; height: 100%; min-height: 360px; }
+.map-wrap .map { height: 100%; }
+.mode-banner {
+  position: absolute; top: 10px; left: 60px; right: 10px; z-index: 1001;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: var(--radius);
+  background: #003d7a; color: #fff; border: 3px solid #fff; box-shadow: 0 2px 10px #0008;
+  font-size: 16px; font-weight: 700;
+}
+.mode-text { flex: 1; min-width: 200px; }
+.mode-banner button { background: #fff; color: #111; border-color: #fff; font-weight: 700; min-height: 44px; }
+.mode-banner button.ghost { background: transparent; color: #fff; border-color: #fff; }
+#map.placing { cursor: crosshair; }
+#map.placing .leaflet-interactive { cursor: crosshair; }
+
+.kind-big { margin: 0 0 10px; padding: 6px 10px; border-radius: var(--radius); font-weight: 800; border: 3px solid currentColor; display: inline-block; }
+.kind-big.plocka { color: #00695c; }
+.kind-big.blasa { color: #6a1b9a; border-style: dashed; }
+details { margin-bottom: 10px; }
+summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+
+.legend { background: var(--surface); color: var(--text); padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line); font-size: 13px; line-height: 1.9; box-shadow: 0 1px 4px #0004; }
+.legend .sym { width: 18px; height: 18px; margin-right: 6px; }
+
+@media (max-width: 860px) {
+  /* Smal skärm: remsan ligger ovanför kartan i stället för över den. */
+  .map-wrap { height: auto; min-height: 0; }
+  .map-wrap .map { height: 60vh; }
+  .mode-banner { position: sticky; top: 0; left: auto; right: auto; border-radius: 0; }
+}
+@media (prefers-color-scheme: dark) {
+  .kind-big.plocka { color: #4db6ac; }
+  .kind-big.blasa { color: #ce93d8; }
+}

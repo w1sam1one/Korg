@@ -54,7 +54,7 @@ ungefärliga, påhittade positioner, samt kontona `admin`, `anna`, `bertil` och 
 
 ### Lägga in riktiga korgar
 
-- I admin-vyn: **+ Ny korg**, klicka i kartan, spara. Dra i en vald korg för att korrigera positionen.
+- I admin-vyn, fliken **Karta**: tryck **+ Korg**, klicka i kartan, spara. På samma sätt **+ Plocka skräp** och **+ Blås till sopmaskin** för ytor (klicka ut hörnen). Dra i en vald korg för att korrigera positionen.
 - Många på en gång från CSV (semikolon, decimalkomma eller punkt går bra):
 
   ```bash
