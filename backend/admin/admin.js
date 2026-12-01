@@ -319,8 +319,11 @@
       L.polygon(t.polygon, taskStyle(t, false))
         .bindTooltip(`${esc(KIND_LABEL[t.kind])}: ${esc(t.name)}`)
         .on('click', (ev) => {
-          // Under ritning räknas klicket som ett nytt hörn, inte som att välja en annan yta.
-          if (state.mode) { map.fire('click', ev); return; }
+          // Under ritning räknas klicket som ett nytt hörn (klicket bubblar vidare till kartan),
+          // inte som att välja en annan yta.
+          if (state.mode) return;
+          // Annars väljs ytan, och klicket får inte nå kartan (då blev det ett hörn för mycket).
+          L.DomEvent.stopPropagation(ev);
           selectTask(t.id);
         })
         .addTo(taskLayer);
@@ -526,12 +529,15 @@
     await loadBins(false);
   }));
 
+  // Knappen "+ Korg" visar samma papperskorgssymbol som kartan.
+  $$('.add-btn .sym-bin').forEach((el) => { el.innerHTML = BIN_SVG; });
+
   // Förklaring i kartans hörn: vad som är korg och vad som är yta.
   const legend = L.control({ position: 'bottomleft' });
   legend.onAdd = () => {
     const div = L.DomUtil.create('div', 'legend');
     div.innerHTML = `<strong>Förklaring</strong>
-      <div><span class="sym sym-bin" aria-hidden="true"></span> Korg</div>
+      <div><span class="sym sym-bin" aria-hidden="true">${BIN_SVG}</span> Korg</div>
       <div><span class="sym sym-plocka" aria-hidden="true"></span> Plocka skräp (heldragen kant)</div>
       <div><span class="sym sym-blasa" aria-hidden="true"></span> Blås till sopmaskin (streckad kant)</div>`;
     return div;

@@ -53,6 +53,9 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
 
 ## Ordning och ytor (sedan 1.3.0)
 
+- **Admin-webben:** fliken **Karta** (`#tab-bins`) har tre lägesknappar (`.add-btn`, `state.mode`). Ett klick i
+  kartan gör bara något när ett läge är valt. Fliken **Ordning** (`#tab-plan`) sköter tömningsordningen.
+
 - **Leg** är det personalen kallar arbetsområdet (hette "läge" förut). I koden och API:t heter det
   fortfarande `area`, så att äldre appar fungerar. Byt inte namn i API:t.
 - **Tömningsordning:** `bins.sort_order` per korg, satt av admin med `PUT /api/areas/{id}/order`.

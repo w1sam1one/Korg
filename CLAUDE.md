@@ -27,6 +27,11 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 
 ## Status – vad som är verifierat och inte (senast 2026-12-01)
 
+- **Admin-webben, fliken Karta (2026-12-01):** Wisam tyckte det var svårt att skilja på att lägga en korg och
+  att markera en yta. Nu finns en flik **Karta** med tre stora knappar (+ Korg, + Plocka skräp, + Blås till
+  sopmaskin). Man väljer först, sedan klickar man i kartan; utan val gör ett klick ingenting. En remsa över
+  kartan säger vad nästa klick gör och har Avbryt (även Esc). Tömningsordningen ligger i en egen flik **Ordning**.
+  Bara admin-webben ändrad. Provad i Chromium mot en lokal server (korg, yta, ordning, inga CSP-fel).
 - **Version 1.3.1 (2026-12-01): papperskorgsikon och logikrättningar.** Korgar visas som en papperskorg i
   statusfärgen (appen: `BinPin`/`kBinIcon`, admin-webben: `BIN_SVG`), med numret i en bricka i hörnet.
   "Plocka skräp" har en kvast. Rättat, med ett test per fel: ångra ställer tillbaka fyllnadsgraden
@@ -39,7 +44,7 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 - **Version 1.3.0 (2026-12-01): leg, admins ordning och ytor att städa.** Wisam bestämde: "läge" heter
   "leg" i all text (API:t heter fortfarande `area`), admins tömningsordning gäller alltid, och
   "Optimera rutt" ska vara borta ur appen "för nu" (`AppConfig.routeOptimizationEnabled = false`,
-  serverns endpoint finns kvar). Migrering 0002. Admin-webbens nya flik "Ordning och ytor" är provad i
+  serverns endpoint finns kvar). Migrering 0002. Admin-webbens flik "Ordning och ytor" (numera flikarna Karta och Ordning) är provad i
   Chromium mot en lokal server (ordna, spara, rita yta, inga CSP-fel). Appens nya skärmar är bara
   testade med `flutter test`, inte i emulator.
 - Backend: **59 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
@@ -122,7 +127,7 @@ Demokonton (demodatan har också en yta att städa per leg): `admin`, `anna` (Ce
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Gå igenom TESTA.md avsnitt 4 (admin: Ordning och ytor) och avsnitt 5 i emulatorn** (admins ordning,
+1. **Gå igenom TESTA.md avsnitt 4 (admin: Karta och Ordning) och avsnitt 5 i emulatorn** (admins ordning,
    ytor, KLAR/ÅNGRA) med APK:n från CI eller ett eget bygge, och rätta det som inte stämmer i gränssnittet.
 2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya
    fallen för F1–F3), låst serveradress och fälttest med handskar.
