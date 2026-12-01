@@ -25,9 +25,10 @@
       <strong class="brand">Korgrundan</strong>
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="bins" class="active">Korgar</button>
-        <button role="tab" data-tab="areas">Lägen</button>
+        <button role="tab" data-tab="plan">Ordning och ytor</button>
+        <button role="tab" data-tab="areas">Leg</button>
         <button role="tab" data-tab="staff">Personal</button>
-        <button role="tab" data-tab="log">Tömningslogg</button>
+        <button role="tab" data-tab="log">Logg</button>
       </nav>
       <span class="spacer"></span>
       <span id="who" class="muted"></span>
@@ -39,7 +40,7 @@
     <main id="tab-bins" class="tab bins-layout">
       <aside class="sidebar">
         <div class="row">
-          <select id="bin-filter" aria-label="Visa läge"></select>
+          <select id="bin-filter" aria-label="Visa leg"></select>
           <button id="new-bin" class="primary">+ Ny korg</button>
         </div>
         <input id="bin-search" type="search" placeholder="Sök korg…" aria-label="Sök korg">
@@ -50,7 +51,7 @@
           <h2 id="bin-form-title">Korg</h2>
           <p id="place-hint" class="hint" hidden>Klicka i kartan där korgen står.</p>
           <label>Namn / plats <input name="name" required maxlength="200"></label>
-          <label>Läge <select name="area_id"></select></label>
+          <label>Leg <select name="area_id"></select></label>
           <div class="grid2">
             <label>Status
               <select name="status">
@@ -81,14 +82,70 @@
       <div id="map" class="map" aria-label="Karta"></div>
     </main>
 
-    <!-- LÄGEN -->
+    <!-- ORDNING OCH YTOR -->
+    <main id="tab-plan" class="tab bins-layout" hidden>
+      <aside class="sidebar">
+        <label>Leg <select id="plan-area" aria-label="Välj leg"></select></label>
+
+        <section class="card">
+          <h2>Tömningsordning</h2>
+          <p class="hint">Personalen tömmer korgarna i den här ordningen. Flytta med pilarna och spara.</p>
+          <ol id="order-list" class="list order-list"></ol>
+          <p id="order-status" class="muted small"></p>
+          <div class="row">
+            <button id="order-save" class="primary">Spara ordning</button>
+            <button id="order-reset" class="ghost">Ångra ändringar</button>
+            <span class="spacer"></span>
+            <button id="order-clear" class="danger">Ta bort ordningen</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="row">
+            <h2 class="grow">Ytor med uppgifter</h2>
+            <button id="new-task" class="primary">+ Ny yta</button>
+          </div>
+          <p class="hint">Ytor där personalen ska plocka skräp eller blåsa skräp till sopmaskinen.</p>
+          <ul id="task-list" class="list"></ul>
+        </section>
+
+        <form id="task-form" class="card" hidden>
+          <h2 id="task-form-title">Yta</h2>
+          <label>Uppgift
+            <select name="kind">
+              <option value="plocka">Plocka skräp</option>
+              <option value="blasa">Blås skräp till sopmaskin</option>
+            </select>
+          </label>
+          <label>Namn <input name="name" required maxlength="200" placeholder="t.ex. Brunnsparken, gräsytan"></label>
+          <label>Instruktion (valfri) <input name="note" maxlength="500" placeholder="t.ex. Innan sopmaskinen kommer kl 7"></label>
+          <label>Plats i listan (valfri) <input name="sort_order" type="number" min="1" max="10000" step="1"></label>
+          <p class="hint">Klicka i kartan för att rita ytans hörn (minst 3). Dra i ett hörn för att flytta det.</p>
+          <p id="task-points" class="muted small"></p>
+          <div class="row">
+            <button type="button" id="task-undo-point" class="ghost">Ta bort senaste hörnet</button>
+            <button type="button" id="task-clear-points" class="ghost">Rita om</button>
+          </div>
+          <p id="task-meta" class="muted small"></p>
+          <div class="row">
+            <button type="submit" class="primary">Spara</button>
+            <button type="button" id="task-cancel" class="ghost">Avbryt</button>
+            <span class="spacer"></span>
+            <button type="button" id="task-delete" class="danger">Ta bort</button>
+          </div>
+        </form>
+      </aside>
+      <div id="plan-map" class="map" aria-label="Karta över leget"></div>
+    </main>
+
+    <!-- LEG -->
     <main id="tab-areas" class="tab page" hidden>
       <form id="area-form" class="row card">
-        <input name="name" placeholder="Nytt läge, t.ex. Centrum Väst" required maxlength="120">
-        <button class="primary">Lägg till läge</button>
+        <input name="name" placeholder="Nytt leg, t.ex. Centrum Väst" required maxlength="120">
+        <button class="primary">Lägg till leg</button>
       </form>
       <table class="table">
-        <thead><tr><th>Läge</th><th>Antal korgar</th><th></th></tr></thead>
+        <thead><tr><th>Leg</th><th>Antal korgar</th><th>Ordning satt</th><th></th></tr></thead>
         <tbody id="area-rows"></tbody>
       </table>
     </main>
@@ -101,7 +158,7 @@
           <label>Namn <input name="name" required></label>
           <label>Användarnamn <input name="username" required pattern="[a-z0-9._\-]{2,40}" title="Små bokstäver, siffror, . _ -"></label>
           <label>Lösenord <input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
-          <label>Ordinarie läge <select name="default_area_id"></select></label>
+          <label>Ordinarie leg <select name="default_area_id"></select></label>
           <label>Roll
             <select name="role"><option value="staff">Personal</option><option value="admin">Admin</option></select>
           </label>
@@ -109,7 +166,7 @@
         </div>
       </form>
       <table class="table">
-        <thead><tr><th>Namn</th><th>Användarnamn</th><th>Ordinarie läge</th><th>Roll</th><th>Aktiv</th><th>Nytt lösenord</th><th></th></tr></thead>
+        <thead><tr><th>Namn</th><th>Användarnamn</th><th>Ordinarie leg</th><th>Roll</th><th>Aktiv</th><th>Nytt lösenord</th><th></th></tr></thead>
         <tbody id="staff-rows"></tbody>
       </table>
     </main>
@@ -117,7 +174,7 @@
     <!-- LOGG -->
     <main id="tab-log" class="tab page" hidden>
       <form id="log-filter" class="row card wrap">
-        <label>Läge <select name="area_id"></select></label>
+        <label>Leg <select name="area_id"></select></label>
         <label>Personal <select name="staff_id"></select></label>
         <label>Från <input name="since" type="date"></label>
         <label>Till och med <input name="until" type="date"></label>
@@ -125,8 +182,13 @@
         <button type="button" id="log-csv" class="ghost">Exportera CSV</button>
       </form>
       <table class="table">
-        <thead><tr><th>Tömd</th><th>Korg</th><th>Läge</th><th>Personal</th><th>Mottagen av servern</th></tr></thead>
+        <thead><tr><th>Tömd</th><th>Korg</th><th>Leg</th><th>Personal</th><th>Mottagen av servern</th></tr></thead>
         <tbody id="log-rows"></tbody>
+      </table>
+      <h2>Utförda uppgifter på ytor</h2>
+      <table class="table">
+        <thead><tr><th>Klar</th><th>Uppgift</th><th>Yta</th><th>Leg</th><th>Personal</th><th>Mottagen av servern</th></tr></thead>
+        <tbody id="task-log-rows"></tbody>
       </table>
     </main>
   </div>
