@@ -64,4 +64,62 @@ void main() {
     expect(plan.roadGeometry, isFalse);
     expect(plan.geometry.length, 15);
   });
+
+  test('Ytuppgift JSON tur och retur', () {
+    final t = AreaTask.fromJson({
+      'id': 3,
+      'area_id': 1,
+      'kind': 'blasa',
+      'name': 'Kungsportsplatsen',
+      'note': 'Innan sopmaskinen',
+      'polygon': [
+        [57.70, 11.96],
+        [57.70, 11.97],
+        [57.71, 11.97],
+      ],
+      'sort_order': 2,
+      'last_done_at': '2026-12-01T07:00:00+00:00',
+      'last_done_by': 2,
+      'last_done_by_name': 'Anna',
+    });
+    final again = AreaTask.fromJson(t.toJson());
+    expect(again.kind, TaskKind.blasa);
+    expect(again.polygon, t.polygon);
+    expect(again.lastDoneAt, t.lastDoneAt);
+    expect(again.sortOrder, 2);
+    expect(again.center.latitude, closeTo(57.7033, 0.001));
+  });
+
+  test('Korgens plats i ordningen och legets ordning följer med i JSON', () {
+    final b = Bin.fromJson(Bin(id: 1, name: 'x', lat: 1, lng: 2, sortOrder: 4).toJson());
+    expect(b.sortOrder, 4);
+    expect(b.withEmptied(null, null, null).sortOrder, 4);
+    final a = Area.fromJson({
+      'id': 1,
+      'name': 'Centrum Nord',
+      'bin_ids': [1, 2],
+      'bin_order': [2, 1],
+    });
+    expect(Area.fromJson(a.toJson()).binOrder, [2, 1]);
+    // Äldre server utan bin_order.
+    expect(Area.fromJson({'id': 1, 'name': 'x'}).binOrder, isEmpty);
+  });
+
+  test('Köad ytuppgift skickar task_id men inte det lokala tillståndet', () {
+    final op = PendingOp(
+      id: 'abc-123-ghi',
+      type: 'task_done',
+      staffId: 2,
+      taskId: 3,
+      at: DateTime.utc(2026, 12, 1, 8),
+      createdAt: DateTime.utc(2026, 12, 1, 8),
+      prevTask: const {'id': 3},
+    );
+    final api = op.toApi();
+    expect(api['task_id'], 3);
+    expect(api.containsKey('prev_task'), isFalse);
+    final back = PendingOp.fromJson(op.toJson());
+    expect(back.taskId, 3);
+    expect(back.prevTask, {'id': 3});
+  });
 }

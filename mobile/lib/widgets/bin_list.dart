@@ -4,8 +4,10 @@ import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
 import 'bin_widgets.dart';
+import 'task_widgets.dart';
 
-/// Avbockningslista i ruttordning. Tömda korgar hamnar sist.
+/// Avbockningslista i tömningsordning (admins), tömda korgar sist.
+/// Under korgarna visas legets ytor där man plockar eller blåser skräp.
 class BinList extends StatelessWidget {
   const BinList({super.key});
 
@@ -16,12 +18,16 @@ class BinList extends StatelessWidget {
     final total = s.bins.length;
     final done = s.doneCount;
     final route = s.route;
+    final tasks = s.orderedTasks;
+    // Rader: rubrik, korgar, (rubrik för ytor, ytor).
+    final taskStart = list.length + 1;
+    final count = taskStart + (tasks.isEmpty ? 0 : tasks.length + 1);
 
     return RefreshIndicator(
       onRefresh: s.syncNow,
       child: ListView.separated(
         padding: const EdgeInsets.only(bottom: 24),
-        itemCount: list.length + 1,
+        itemCount: count,
         separatorBuilder: (_, __) => const Divider(height: 1),
         itemBuilder: (context, i) {
           if (i == 0) {
@@ -40,6 +46,10 @@ class BinList extends StatelessWidget {
                       color: kOk,
                     ),
                   ),
+                  if (route == null && s.hasAdminOrder) ...[
+                    const SizedBox(height: 8),
+                    const Text('Ordningen är bestämd av arbetsledningen.', style: TextStyle(fontSize: 17)),
+                  ],
                   if (route != null) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -52,6 +62,23 @@ class BinList extends StatelessWidget {
                 ],
               ),
             );
+          }
+          if (i == taskStart) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Ytor att städa', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  Text('${s.taskDoneCount} av ${tasks.length} klara', style: const TextStyle(fontSize: 17)),
+                ],
+              ),
+            );
+          }
+          if (i > taskStart) {
+            final t = tasks[i - taskStart - 1];
+            return TaskRow(task: t, done: s.isTaskDone(t));
           }
           final b = list[i - 1];
           return _BinRow(bin: b, done: s.isDone(b), number: s.routeNumber(b), isNext: b.id == s.nextBin?.id);

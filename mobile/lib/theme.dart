@@ -11,6 +11,14 @@ const kDone = Color(0xFF6B6B6B);
 const kBrand = Color(0xFF003D7A);
 const kMyPosition = Color(0xFF1565C0);
 
+// Ytuppgifter. Typen visas också med symbol, text och (på kartan) streckmönster.
+const kTaskPick = Color(0xFF00695C);
+const kTaskBlow = Color(0xFF6A1B9A);
+
+Color taskColor(TaskKind k) => k == TaskKind.blasa ? kTaskBlow : kTaskPick;
+
+IconData taskIcon(TaskKind k) => k == TaskKind.blasa ? Icons.air : Icons.delete_sweep;
+
 Color statusColor(BinStatus s) => switch (s) {
       BinStatus.ok => kOk,
       BinStatus.snartFull => kSoon,

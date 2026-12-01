@@ -137,6 +137,12 @@ class ApiClient {
     return list.map((e) => Bin.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  /// Ytuppgifterna i ett leg (plocka skräp, blåsa till sopmaskin).
+  Future<List<AreaTask>> areaTasks(int areaId) async {
+    final list = await _send('GET', '/api/areas/$areaId/tasks') as List;
+    return list.map((e) => AreaTask.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
   /// Skickar köade händelser. Returnerar resultat per händelse.
   Future<List<Map<String, dynamic>>> sync(List<Map<String, dynamic>> ops) async {
     final j = await _send('POST', '/api/sync', body: {'ops': ops}, timeout: const Duration(seconds: 20))

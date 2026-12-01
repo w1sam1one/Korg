@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/app_scope.dart';
 
-/// Val av läge för dagen. Standard är personalens eget läge, men vid vikariat
-/// eller som extrapersonal kan vilket läge som helst väljas.
+/// Val av leg för dagen. Standard är personalens eget leg, men vid vikariat
+/// eller som extrapersonal kan vilket leg som helst väljas.
 class AreaPickerScreen extends StatefulWidget {
   const AreaPickerScreen({super.key, this.isSwitch = false});
 
-  /// true = öppnad från menyn ("Byt läge") ovanpå arbetsvyn.
+  /// true = öppnad från menyn ("Byt leg") ovanpå arbetsvyn.
   final bool isSwitch;
 
   @override
@@ -43,16 +43,16 @@ class _AreaPickerScreenState extends State<AreaPickerScreen> {
     final t = Theme.of(context).textTheme;
 
     final defaultId = me?.defaultAreaId;
-    // Finns inte listan (offline första gången) används det vi vet om eget läge.
+    // Finns inte listan (offline första gången) används det vi vet om eget leg.
     final Area? mine = defaultId == null
         ? null
         : s.areas.where((a) => a.id == defaultId).firstOrNull ??
-            Area(id: defaultId, name: me?.defaultAreaName ?? 'Mitt läge');
+            Area(id: defaultId, name: me?.defaultAreaName ?? 'Mitt leg');
     final others = s.areas.where((a) => a.id != defaultId).toList();
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isSwitch ? 'Byt läge' : 'Välj läge för idag'),
+        title: Text(widget.isSwitch ? 'Byt leg' : 'Välj leg för idag'),
         automaticallyImplyLeading: widget.isSwitch,
         actions: [
           if (!widget.isSwitch)
@@ -73,13 +73,13 @@ class _AreaPickerScreenState extends State<AreaPickerScreen> {
                   style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 16),
               if (mine != null) ...[
-                Text('Ditt ordinarie läge', style: t.titleMedium),
+                Text('Ditt ordinarie leg', style: t.titleMedium),
                 const SizedBox(height: 8),
                 _AreaButton(area: mine, primary: true, current: s.currentArea?.id == mine.id, onTap: () => _pick(mine)),
                 const SizedBox(height: 28),
-                Text('Vikariat eller extrapersonal – välj annat läge', style: t.titleMedium),
+                Text('Vikariat eller extrapersonal – välj annat leg', style: t.titleMedium),
               ] else
-                Text('Välj läge', style: t.titleMedium),
+                Text('Välj leg', style: t.titleMedium),
               const SizedBox(height: 8),
               for (final a in others) ...[
                 _AreaButton(area: a, current: s.currentArea?.id == a.id, onTap: () => _pick(a)),
@@ -89,7 +89,7 @@ class _AreaPickerScreenState extends State<AreaPickerScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
-                    s.online ? 'Hämtar lägen…' : 'Ingen kontakt med servern. Dra nedåt för att försöka igen.',
+                    s.online ? 'Hämtar leg…' : 'Ingen kontakt med servern. Dra nedåt för att försöka igen.',
                     style: t.titleMedium,
                   ),
                 ),
