@@ -107,7 +107,7 @@ Kräver Flutter 3.35 eller senare.
 
 ```bash
 cd mobile
-./setup.sh                 # flutter create + behörigheter + pub get + analyze + test
+./setup.sh                 # flutter create + behörigheter + appikon + pub get + analyze + test
 # eller för test mot http:// i lokalt nät:
 ./setup.sh --allow-http
 flutter run --dart-define=API_URL=http://192.168.1.50:8000
@@ -118,7 +118,8 @@ flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se 
 ```
 
 `setup.sh` skapar `android/` och `ios/` och lägger sedan in internet- och platsbehörighet,
-`minSdk 23` (krävs av säker lagring) och iOS-texten för platsåtkomst. I testbyggen kan
+`minSdk 23` (krävs av säker lagring), iOS-texten för platsåtkomst, appens namn och appikonen
+(logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`). I testbyggen kan
 serveradressen ändras under *Serverinställning* på inloggningsskärmen. I skarpa byggen tas
 fältet bort med `ALLOW_SERVER_CHANGE=false`. Appen använder då alltid `API_URL` från bygget och
 struntar i en adress som sparats av ett tidigare testbygge.
@@ -131,18 +132,20 @@ struntar i en adress som sparats av ett tidigare testbygge.
    i denna runda). Status visas också som symbol och text, så färgen är aldrig enda ledtråden.
 3. **Tömningsordning**: admin bestämmer i vilken ordning korgarna i varje leg ska tömmas.
    Ordningen visas som nummer på kartan och i listan, och kortet längst ner visar **NÄSTA** korg
-   med en stor **TÖMD**-knapp. (Knappen *Optimera rutt* är avstängd sedan 1.3.0, se
+   med en bred **TÖMD**-knapp och avståndet dit (när positionen är känd). En förloppsrad under
+   appfältet visar hur många korgar som är tömda. (Knappen *Optimera rutt* är avstängd sedan 1.3.0, se
    `AppConfig.routeOptimizationEnabled`. Serverns ruttberäkning finns kvar.)
 4. **Ytor att städa**: admin ritar ytor i legen där man ska **plocka skräp** eller **blåsa skräp
    till sopmaskinen**. De syns på kartan (heldragen kant = plocka, streckad = blås, med symbol) och
    under korgarna i listan, med en stor **KLAR**-knapp. Klar sparas på servern som tömningarna.
-5. **Lista**: avbockning i tömningsordning med 76 dp stora knappar. Efter varje tömning visas
-   **ÅNGRA** i 6 sekunder (felknapp med handskar). Tryck på en korg för detaljer, statusrapport
+5. **Lista**: överst står hur många korgar som är kvar. Nästa korg är ett eget inramat kort med en
+   bred **TÖMD**-knapp, övriga korgar har 72 dp stora bockknappar, och tömda korgar ligger under
+   rubriken **Tömda**. Efter varje tömning visas **ÅNGRA** i 6 sekunder (felknapp med handskar). Tryck på en korg för detaljer, statusrapport
    (OK / snart full / full) och vägbeskrivning.
 6. Menyn: byt leg, starta ny runda (t.ex. eftermiddag), min historik, mörkt tema, logga ut.
 
 **Design för utomhusbruk:** alla tryckytor är minst 64 dp, texten är större än standard och
-kontrasten hög (svart/vitt). Mörkt tema finns för tidiga vintermorgnar. Telefonens textstorlek
+kontrasten hög (svart/vitt, inga färgtonade ytor). Status visas alltid med symbol och text. Mörkt tema finns för tidiga vintermorgnar. Telefonens textstorlek
 respekteras upp till 130 %, lösenordet kan visas (lätt att skriva fel med handskar) och
 skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
 

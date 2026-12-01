@@ -107,18 +107,22 @@ Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Br
 
 | Gör | Förväntat |
 |---|---|
+| Appens ikon på hemskärmen | Blå ikon med vit korg och grön bock, och namnet **Korgrundan** |
+| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.4.0) längst ner |
 | Logga in som `anna` | "Välj leg för idag", **Centrum Nord** överst |
-| Välj **Centrum Syd** (vikariat) | Bara Centrum Syds korgar på kartan |
-| Admin sparar en ordning för leget (avsnitt 4) och appen dras nedåt i listan | Nummer på korgarna i admins ordning och kortet **NÄSTA** längst ner. Ingen knapp *Optimera rutt* |
+| Välj **Centrum Syd** (vikariat) | Bara Centrum Syds korgar på kartan. Under appfältet en förloppsrad och texten "0 av … tömda" |
+| Meny → Byt leg | Leget du har valt har brickan **VALT NU** |
+| Admin sparar en ordning för leget (avsnitt 4) och appen dras nedåt i listan | Nummer på korgarna i admins ordning och kortet **NÄSTA** längst ner med en bred **TÖMD**-knapp. Med platstjänster på står avståndet ("ca 120 m") i kortet. Ingen knapp *Optimera rutt* |
 | Leg utan ordning | Korgarna i namnordning, kortet säger "Tryck på en korg för att tömma den" |
 | Ytorna på kartan | Fyrkantig symbol mitt i ytan, heldragen kant = plocka, streckad = blås |
-| **TÖMD** på NÄSTA-kortet | Korgen blir grå med bock, och **ÅNGRA** visas i 6 s |
+| **TÖMD** på NÄSTA-kortet | Korgen blir grå med bock, förloppsraden växer, och **ÅNGRA** visas i 6 s |
 | Tryck **ÅNGRA** | Korgen blir otömd igen |
-| Fliken **Lista** | Admins ordning, tömda korgar sist, stora bock-knappar. Under dem **Ytor att städa** |
+| Fliken **Lista** | Överst "x korgar kvar". Nästa korg är ett inramat kort med bred **TÖMD**-knapp, övriga i admins ordning med stora bock-knappar. Tömda korgar under rubriken **Tömda** utan knapp (tryck på raden för att ångra). Sist **Ytor att städa** |
 | **KLAR** på en yta → **ÅNGRA** | Ytan blir grå med bock, sedan inte klar igen. Admin → Logg visar bara den som inte ångrats |
 | Tryck på en korg → **FULL** | I admin-webben blir korgen röd |
-| Meny → Byt leg / Starta ny runda / Min historik / Mörkt tema | Fungerar och går tillbaka rätt |
-| Telefonens textstorlek på max | Inget text- eller knappfel i layouten |
+| Meny → Byt leg / Starta ny runda / Min historik / Mörkt tema | Varje rad har en symbol som syns. Fungerar och går tillbaka rätt |
+| Mörkt tema: gå igenom karta, lista och en korg | Svart bakgrund, vit text, inget som är svårt att läsa |
+| Telefonens textstorlek på max | Inget text- eller knappfel i layouten. TÖMD-knappen ligger under korgens namn |
 | Slå på TalkBack | Markörerna läses upp ("Nästa, nummer 1, Brunnsparken, full") |
 
 ## 6. Riktig telefon + offline-test

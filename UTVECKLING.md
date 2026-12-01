@@ -50,6 +50,8 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
 | | `lib/services/api_client.dart` | HTTP, felmeddelanden, versionshuvud |
 | | `lib/services/local_store.dart` | Hive-cache, offline-kö, säker lagring av token |
 | | `lib/widgets/`, `lib/screens/` | Gränssnitt (inga API-anrop direkt härifrån) |
+| | `lib/theme.dart`, `lib/widgets/common.dart` | Färger, tema och delar som återanvänds (bricka, rubrikremsa, listrad, förloppsrad) |
+| | `tool/logo/`, `assets/` | Logons källfiler (SVG) och bilderna som appen och appikonen byggs av |
 
 ## Ordning och ytor (sedan 1.3.0)
 
@@ -67,6 +69,28 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
 - **Ytuppgifter:** `area_tasks` (typ `plocka`/`blasa`, namn, instruktion, polygon som `[[lat, lng], ...]`)
   och loggen `task_completions`, som fungerar exakt som `emptyings`: `client_event_id` gör den
   idempotent, ångra sätter `undone_at`, och en yta med historik arkiveras. `purge-log` gallrar båda.
+
+## Utseende och logo (sedan 1.4.0)
+
+- **Tema:** `buildTheme` i `lib/theme.dart`. Ytorna är rent vita, grå eller svarta (ingen färgton från
+  Material 3), hörnradien är `kRadius` överallt och vald flik är fylld i appens färg. Ändra färger och
+  storlekar där, inte i varje skärm. `test/ui_test.dart` räknar ut kontrasten och fäller om den blir för låg.
+- **Status och typ visas alltid med symbol och text** (`StatusChip`, `TaskKindChip`), aldrig bara med färg.
+  "OK" är en ram utan fyllning så att SNART FULL och FULL sticker ut.
+- **Nästa korg** är det viktigaste på skärmen: ett inramat kort i listan (`_NextBinCard`) och kortet längst
+  ner på kartan (`NextBinCard` i `lib/widgets/next_card.dart`). På telefoner ligger TÖMD-knappen under
+  namnet i full bredd, på breda skärmar bredvid.
+- **Stor text och små telefoner:** använd minsta höjd (`ConstrainedBox`), `Wrap` och `Flexible` i stället
+  för fasta höjder och rader som inte kan brytas. Testet "inget svämmar över på en liten telefon med
+  största textstorleken" (360 dp, textskala 1,3) fäller annars.
+- **Menyer och rutor ovanpå appfältet** ärver appfältets vita symbolfärg. Sätt färgen uttryckligen
+  (se `HomeMenuButton`), annars syns symbolerna inte mot en vit meny.
+- **Logon** (vit korg med grön bock på blå botten, ingen kommunlogga) finns som SVG i `mobile/tool/logo/`:
+  `logo.svg` (rundade hörn, visas på inloggningen som `assets/logo.png`), `icon.svg`, `icon_foreground.svg`
+  och `icon_monochrome.svg` (underlag till appikonen i `assets/icon/`). Ändrar du logon: rendera om
+  PNG-filerna från SVG-filerna (logon 512 px, ikonerna 1024 px, t.ex. med Inkscape eller `rsvg-convert`)
+  och kör `dart run flutter_launcher_icons`. `setup.sh` och CI-jobbet `apk` kör det kommandot efter
+  `flutter create`, eftersom `android/` och `ios/` inte ligger i git. Inställningarna står i `pubspec.yaml`.
 
 ## Vanliga ändringar steg för steg
 
@@ -128,6 +152,7 @@ API-nyckel, behörighet bara till statusändringar och en egen gräns för antal
 - **Dart:** `dart format lib test` och `flutter analyze`.
 - **Varje buggfix får ett test** som hade fångat buggen.
 - Gränssnittstexter och kommentarer skrivs på svenska. Tryckytor ska vara minst 64 dp.
+- Ändringar i utseendet får ett widgettest (`test/ui_test.dart`), och provas i emulator eller på telefon.
 - CI (`.github/workflows/ci.yml`) kör allt detta vid varje push. Dependabot föreslår
   beroendeuppdateringar varje vecka.
 
