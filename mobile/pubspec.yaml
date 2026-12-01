@@ -32,6 +32,7 @@ flutter:
 
 # Appikonen (logo A, korg med bock). Körs av setup.sh efter `flutter create`:
 #   dart run flutter_launcher_icons
+# Både android/ och ios/ måste finnas, annars stannar kommandot med fel.
 # Bilderna i assets/icon/ är bara underlag till ikonen och följer inte med i appen.
 # Källfilerna (SVG) ligger i tool/logo/.
 flutter_launcher_icons:

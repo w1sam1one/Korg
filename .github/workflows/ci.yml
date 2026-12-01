@@ -65,9 +65,11 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Skapa android/ och lägg in behörigheter och appikon
+      # ios/ skapas också, fast bara Android byggs här: flutter_launcher_icons skriver ikonen
+      # för båda plattformarna (pubspec.yaml) och stannar med fel om ios/ saknas.
+      - name: Skapa android/ och ios/, lägg in behörigheter och appikon
         run: |
-          flutter create --org se.korgrundan --project-name korgrundan --platforms=android .
+          flutter create --org se.korgrundan --project-name korgrundan --platforms=android,ios .
           python3 tool/patch_platforms.py --allow-http
           flutter pub get
           dart run flutter_launcher_icons

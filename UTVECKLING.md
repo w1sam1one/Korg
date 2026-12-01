@@ -91,6 +91,7 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
   PNG-filerna från SVG-filerna (logon 512 px, ikonerna 1024 px, t.ex. med Inkscape eller `rsvg-convert`)
   och kör `dart run flutter_launcher_icons`. `setup.sh` och CI-jobbet `apk` kör det kommandot efter
   `flutter create`, eftersom `android/` och `ios/` inte ligger i git. Inställningarna står i `pubspec.yaml`.
+  Kommandot kräver att både `android/` och `ios/` finns (därför skapar CI-jobbet `apk` båda).
 
 ## Vanliga ändringar steg för steg
 
