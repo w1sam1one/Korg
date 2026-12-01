@@ -23,7 +23,10 @@ class Tag extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 4)],
-          Text(text, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 0.8, color: fg)),
+          Flexible(
+            child:
+                Text(text, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 0.8, color: fg)),
+          ),
         ],
       ),
     );
@@ -32,11 +35,10 @@ class Tag extends StatelessWidget {
 
 /// Rubrik för en del av listan, med en grå remsa bakom så att delarna skiljs åt.
 class SectionHeader extends StatelessWidget {
-  const SectionHeader({super.key, required this.title, this.trailing, this.icon});
+  const SectionHeader({super.key, required this.title, this.trailing});
 
   final String title;
   final String? trailing;
-  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +48,6 @@ class SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Row(
         children: [
-          if (icon != null) ...[Icon(icon, size: 28), const SizedBox(width: 10)],
           Expanded(child: Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
           if (trailing != null) Text(trailing!, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         ],

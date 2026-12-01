@@ -7,7 +7,7 @@ import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
 import 'bin_widgets.dart';
-import 'common.dart';
+import 'next_card.dart';
 import 'task_widgets.dart';
 
 /// Kartvy som bara visar det valda legets korgar som papperskorgsikoner i statusfärg,
@@ -197,7 +197,7 @@ class _BinMapState extends State<BinMap> {
             ],
           ),
         ),
-        Positioned(left: 12, right: 12, bottom: 12, child: _NextCard(next: next)),
+        Positioned(left: 12, right: 12, bottom: 12, child: NextBinCard(next: next)),
       ],
     );
   }
@@ -225,111 +225,6 @@ class _MapButton extends StatelessWidget {
           child: SizedBox(width: 64, height: 64, child: Icon(icon, size: 32, color: cs.onSurface)),
         ),
       ),
-    );
-  }
-}
-
-/// Kort längst ner på kartan: nästa korg enligt rutten, med stor TÖMD-knapp.
-class _NextCard extends StatelessWidget {
-  const _NextCard({required this.next});
-
-  final Bin? next;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppScope.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final total = s.bins.length;
-    final done = s.doneCount;
-
-    final Widget content;
-    if (total == 0) {
-      content = const Text('Inga korgar i leget', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700));
-    } else if (done == total) {
-      content = Row(children: [
-        Icon(Icons.task_alt, size: 36, color: okOn(Theme.of(context).brightness)),
-        SizedBox(width: 12),
-        Expanded(
-            child: Text('Alla korgar i leget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-      ]);
-    } else if (next == null) {
-      content = Text(
-          AppConfig.routeOptimizationEnabled
-              ? '${total - done} korgar kvar. Tryck OPTIMERA RUTT för ett förslag på ordning.'
-              : '${total - done} korgar kvar. Tryck på en korg för att tömma den.',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600));
-    } else {
-      final b = next!;
-      final me = s.myPosition;
-      // Avståndet är fågelvägen, därför "ca".
-      final away = me == null ? null : const Distance().as(LengthUnit.Meter, me, b.point);
-      content = Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () => showBinSheet(context, b.id),
-              child: Row(
-                children: [
-                  BinPin(bin: b, done: false, number: s.routeNumber(b), isNext: true, size: 56),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            const Tag('NÄSTA'),
-                            if (away != null) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text('ca ${formatDistance(away)}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(b.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, height: 1.15)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            height: 72,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: kOk,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                textStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, letterSpacing: 0.5),
-              ),
-              onPressed: () => markEmptiedWithUndo(context, b),
-              icon: const Icon(Icons.check, size: 30),
-              label: const Text('TÖMD'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Material(
-      color: cs.surface,
-      elevation: 6,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadius + 4),
-        side: BorderSide(color: cs.onSurface, width: 2),
-      ),
-      child: Padding(padding: const EdgeInsets.all(12), child: content),
     );
   }
 }

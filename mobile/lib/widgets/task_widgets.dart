@@ -136,7 +136,7 @@ Future<void> markTaskDoneWithUndo(BuildContext context, AreaTask task) async {
       children: [
         const Icon(Icons.check_circle, color: Colors.white, size: 30),
         const SizedBox(width: 12),
-        Expanded(child: Text('${task.name} – klar', maxLines: 2, overflow: TextOverflow.ellipsis)),
+        Expanded(child: Text('${task.name} – klar', maxLines: 3, overflow: TextOverflow.ellipsis)),
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
@@ -210,8 +210,9 @@ class TaskSheet extends StatelessWidget {
             style: const TextStyle(fontSize: 18),
           ),
           const SizedBox(height: 20),
-          SizedBox(
-            height: 80,
+          // Minsta höjd, inte fast: med stor text får knappens text två rader.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 80),
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: done ? kDone : kOk,

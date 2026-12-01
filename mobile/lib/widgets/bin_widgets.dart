@@ -130,7 +130,9 @@ class StatusChip extends StatelessWidget {
         children: [
           Icon(statusIcon(status), size: 18, color: fg),
           const SizedBox(width: 4),
-          Text(binStatusLabel(status), style: TextStyle(color: fg, fontWeight: FontWeight.w900, fontSize: 15)),
+          Flexible(
+            child: Text(binStatusLabel(status), style: TextStyle(color: fg, fontWeight: FontWeight.w900, fontSize: 15)),
+          ),
         ],
       ),
     );
@@ -166,7 +168,7 @@ Future<void> markEmptiedWithUndo(BuildContext context, Bin bin) async {
       children: [
         const Icon(Icons.check_circle, color: Colors.white, size: 30),
         const SizedBox(width: 12),
-        Expanded(child: Text('${bin.name} – tömd', maxLines: 2, overflow: TextOverflow.ellipsis)),
+        Expanded(child: Text('${bin.name} – tömd', maxLines: 3, overflow: TextOverflow.ellipsis)),
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
@@ -246,8 +248,9 @@ class BinSheet extends StatelessWidget {
           const SizedBox(height: 6),
           _InfoLine(icon: Icons.key, text: 'Lås: ${bin.lockMethod}'),
           const SizedBox(height: 20),
-          SizedBox(
-            height: 80,
+          // Minsta höjd, inte fast: med stor text får knappens text två rader.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 80),
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: done ? kDone : kOk,
@@ -274,14 +277,19 @@ class BinSheet extends StatelessWidget {
           const SizedBox(height: 24),
           Text('Rapportera fyllnadsgrad', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final st in BinStatus.values) ...[
-                Expanded(
-                    child: _StatusButton(status: st, selected: bin.status == st, onTap: () => s.reportStatus(bin, st))),
-                if (st != BinStatus.values.last) const SizedBox(width: 8),
+          // Lika höga knappar även när texten i en av dem får två rader.
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final st in BinStatus.values) ...[
+                  Expanded(
+                    child: _StatusButton(status: st, selected: bin.status == st, onTap: () => s.reportStatus(bin, st)),
+                  ),
+                  if (st != BinStatus.values.last) const SizedBox(width: 8),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 24),
           OutlinedButton.icon(
@@ -324,14 +332,15 @@ class _StatusButton extends StatelessWidget {
     );
     return Semantics(
       selected: selected,
-      child: SizedBox(
-        height: 84,
+      child: ConstrainedBox(
+        // Minsta höjd, inte fast: med stor text får "SNART FULL" två rader.
+        constraints: const BoxConstraints(minHeight: 84),
         child: selected
             ? FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: color,
                   foregroundColor: onStatusColor(status),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                   textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                 ),
                 onPressed: onTap,
@@ -340,7 +349,7 @@ class _StatusButton extends StatelessWidget {
             : OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   side: BorderSide(color: color, width: 3),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                   textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 onPressed: onTap,

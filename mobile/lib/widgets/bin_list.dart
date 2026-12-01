@@ -75,17 +75,31 @@ class _Summary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (total > 0 && left == 0) ...[
-                Icon(Icons.task_alt, size: 34, color: okOn(Theme.of(context).brightness)),
-                const SizedBox(width: 10),
+          // Wrap: med stor text hamnar "x av y tömda" på egen rad i stället för att tränga ihop rubriken.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (total > 0 && left == 0) ...[
+                      Icon(Icons.task_alt, size: 34, color: okOn(Theme.of(context).brightness)),
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(
+                      child: Text(headline, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+                    ),
+                  ],
+                ),
+                if (total > 0)
+                  Text('$done av $total tömda', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               ],
-              Expanded(child: Text(headline, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900))),
-              if (total > 0)
-                Text('$done av $total tömda', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            ],
+            ),
           ),
           const SizedBox(height: 10),
           RoundProgress(done: done, total: total),
