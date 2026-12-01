@@ -135,6 +135,10 @@ class Emptying(Base):
     emptied_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)  # när det hände ute
     received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # när servern fick det
     undone_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Korgens fyllnadsgrad precis före tömningen, om tömningen ändrade den till "ok".
+    # Används för att ställa tillbaka fyllnadsgraden när tömningen ångras.
+    prev_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    prev_status_updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     bin: Mapped[Bin] = relationship()
     staff: Mapped[Staff | None] = relationship()

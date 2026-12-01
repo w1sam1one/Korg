@@ -68,12 +68,16 @@ def record_emptying(db: Session, staff: Staff, event_id: str, bin_id: int, at: d
         return existing.bin  # redan registrerad – idempotent
     b = _get_bin(db, bin_id)
     at = _clamp(at)
-    db.add(Emptying(client_event_id=event_id, bin_id=b.id, staff_id=staff.id, emptied_at=at))
+    e = Emptying(client_event_id=event_id, bin_id=b.id, staff_id=staff.id, emptied_at=at)
+    db.add(e)
     # Händelser kan komma i fel ordning: uppdatera bara om denna är nyare.
     if b.last_emptied_at is None or at >= b.last_emptied_at:
         b.last_emptied_at = at
         b.last_emptied_by = staff.id
     if b.status_updated_at is None or at >= b.status_updated_at:
+        # Spara fyllnadsgraden före tömningen, så att ett ångra kan ställa tillbaka den.
+        e.prev_status = b.status
+        e.prev_status_updated_at = b.status_updated_at
         b.status = "ok"
         b.status_updated_at = at
     return b
@@ -93,7 +97,21 @@ def undo_emptying(db: Session, staff: Staff, target_id: str | None) -> Bin | Non
         e.undone_at = utcnow()
         db.flush()
         recompute_last_emptied(db, e.bin)
+        _restore_status(e)
     return e.bin
+
+
+def _restore_status(e: Emptying) -> None:
+    """Ställer tillbaka fyllnadsgraden som gällde före en ångrad tömning.
+
+    Bara om tömningen fortfarande är det senaste som satte fyllnadsgraden. Har någon
+    rapporterat en ny fyllnadsgrad eller tömt korgen igen efteråt gäller den i stället.
+    """
+    b = e.bin
+    if e.prev_status is None or b.status != "ok" or b.status_updated_at != e.emptied_at:
+        return
+    b.status = e.prev_status
+    b.status_updated_at = e.prev_status_updated_at
 
 
 def report_status(db: Session, bin_id: int | None, status: str | None, at: datetime) -> Bin:
