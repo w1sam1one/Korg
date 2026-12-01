@@ -14,10 +14,12 @@ os.environ["OSRM_URL"] = "http://127.0.0.1:9"
 os.environ["DEMO_SEED"] = "0"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.migrate import alembic_config  # noqa: E402
 from app.models import Base  # noqa: E402
 from app.routers.route import route_limiter  # noqa: E402
 from app.security import ip_throttle, user_throttle  # noqa: E402
@@ -30,6 +32,8 @@ PASSWORD = "testlosen123"
 def client():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    # Tabellerna är skapade direkt från modellerna, alltså redan på senaste migreringen.
+    command.stamp(alembic_config(), "head")
     with SessionLocal() as db:
         seed_demo(db, password=PASSWORD)
     user_throttle.reset()

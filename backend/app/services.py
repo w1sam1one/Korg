@@ -1,4 +1,4 @@
-"""Affärslogik för tömningar och statusrapporter.
+"""Affärslogik för tömningar, statusrapporter och ytuppgifter.
 
 Allt är idempotent och tål att händelser kommer i fel ordning, eftersom
 appen köar händelser offline och skickar dem när täckningen kommer tillbaka.
@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import Bin, Emptying, Staff, utcnow
+from .models import AreaTask, Bin, Emptying, Staff, TaskCompletion, utcnow
 from .schemas import SyncOp, SyncResult
 
 # Klockan i en telefon kan gå fel. Händelser långt fram i tiden sätts till serverns tid.
@@ -107,20 +107,82 @@ def report_status(db: Session, bin_id: int | None, status: str | None, at: datet
     return b
 
 
-def apply_ops(db: Session, staff: Staff, ops: list[SyncOp]) -> tuple[list[SyncResult], list[Bin]]:
+def _get_task(db: Session, task_id: int | None) -> AreaTask:
+    if task_id is None:
+        raise OpError("task_id saknas")
+    t = db.get(AreaTask, task_id)
+    if t is None:
+        raise OpError(f"Uppgift {task_id} finns inte")
+    return t
+
+
+def recompute_last_done(db: Session, t: AreaTask) -> None:
+    latest = db.scalars(
+        select(TaskCompletion)
+        .where(TaskCompletion.task_id == t.id, TaskCompletion.undone_at.is_(None))
+        .order_by(TaskCompletion.done_at.desc())
+        .limit(1)
+    ).first()
+    t.last_done_at = latest.done_at if latest else None
+    t.last_done_by = latest.staff_id if latest else None
+
+
+def record_task_done(db: Session, staff: Staff, event_id: str, task_id: int | None, at: datetime) -> AreaTask:
+    """Personalen har gjort klart en ytuppgift. Idempotent på samma sätt som tömningar."""
+    existing = db.scalars(select(TaskCompletion).where(TaskCompletion.client_event_id == event_id)).first()
+    if existing is not None:
+        if existing.staff_id != staff.id:
+            raise OpError("Händelse-id används redan av någon annan")
+        return existing.task
+    t = _get_task(db, task_id)
+    at = _clamp(at)
+    db.add(TaskCompletion(client_event_id=event_id, task_id=t.id, staff_id=staff.id, done_at=at))
+    if t.last_done_at is None or at >= t.last_done_at:
+        t.last_done_at = at
+        t.last_done_by = staff.id
+    return t
+
+
+def undo_task_done(db: Session, staff: Staff, target_id: str | None) -> AreaTask | None:
+    if not target_id:
+        raise OpError("target_id saknas")
+    c = db.scalars(select(TaskCompletion).where(TaskCompletion.client_event_id == target_id)).first()
+    if c is None:
+        return None
+    if c.staff_id != staff.id and staff.role != "admin":
+        raise OpError("Du kan bara ångra dina egna uppgifter")
+    if c.undone_at is None:
+        if utcnow() - c.received_at > UNDO_WINDOW and staff.role != "admin":
+            raise OpError("För gammal uppgift för att ångras – kontakta arbetsledningen")
+        c.undone_at = utcnow()
+        db.flush()
+        recompute_last_done(db, c.task)
+    return c.task
+
+
+def apply_ops(db: Session, staff: Staff, ops: list[SyncOp]) -> tuple[list[SyncResult], list[Bin], list[AreaTask]]:
     results: list[SyncResult] = []
     touched: dict[int, Bin] = {}
+    touched_tasks: dict[int, AreaTask] = {}
     for op in ops:
         try:
+            b: Bin | None = None
+            t: AreaTask | None = None
             with db.begin_nested():
                 if op.type == "empty":
                     b = record_emptying(db, staff, op.id, op.bin_id, op.at)  # type: ignore[arg-type]
                 elif op.type == "undo_empty":
                     b = undo_emptying(db, staff, op.target_id)
+                elif op.type == "task_done":
+                    t = record_task_done(db, staff, op.id, op.task_id, op.at)
+                elif op.type == "undo_task_done":
+                    t = undo_task_done(db, staff, op.target_id)
                 else:
                     b = report_status(db, op.bin_id, op.status, op.at)
             if b is not None:
                 touched[b.id] = b
+            if t is not None:
+                touched_tasks[t.id] = t
             results.append(SyncResult(id=op.id, ok=True))
         except OpError as exc:
             results.append(SyncResult(id=op.id, ok=False, error=exc.msg, permanent=exc.permanent))
@@ -129,4 +191,6 @@ def apply_ops(db: Session, staff: Staff, ops: list[SyncOp]) -> tuple[list[SyncRe
     db.commit()
     for b in touched.values():
         db.refresh(b)
-    return results, list(touched.values())
+    for t in touched_tasks.values():
+        db.refresh(t)
+    return results, list(touched.values()), list(touched_tasks.values())

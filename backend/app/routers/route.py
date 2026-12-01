@@ -21,7 +21,7 @@ route_limiter = RateLimiter(max_calls=settings.route_rate_per_min, per_s=60)
 def optimize(body: RouteIn, staff: Staff = Depends(current_staff), db: Session = Depends(get_db)):
     """Föreslår i vilken ordning korgarna ska tömmas.
 
-    Skicka bin_ids (t.ex. bara de som inte är tömda än) eller area_id för hela läget.
+    Skicka bin_ids (t.ex. bara de som inte är tömda än) eller area_id för hela leget.
     start = personalens position om den är känd.
     """
     route_limiter.hit(staff.id, "Du har räknat om rutten många gånger i rad. Vänta en minut och försök igen.")

@@ -1,10 +1,11 @@
-"""Datamodell: Korg (Bin), Läge (Area), Personal (Staff) och tömningslogg (Emptying)."""
+"""Datamodell: Korg (Bin), Leg (Area), Personal (Staff), tömningslogg (Emptying)
+och ytuppgifter (AreaTask) med logg (TaskCompletion)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, TypeDecorator
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -39,10 +40,12 @@ class Base(DeclarativeBase):
 
 
 BIN_STATUSES = ("ok", "snart_full", "full")
+# Typer av ytuppgifter: plocka skräp för hand, eller blåsa skräpet till en sopmaskin.
+TASK_KINDS = ("plocka", "blasa")
 
 
 class Area(Base):
-    """Läge – ett arbetsområde med en grupp korgar."""
+    """Leg – ett arbetsområde med en grupp korgar (hette "läge" före version 1.3)."""
 
     __tablename__ = "areas"
 
@@ -54,6 +57,12 @@ class Area(Base):
     @property
     def bin_ids(self) -> list[int]:
         return sorted(b.id for b in self.bins if b.active)
+
+    @property
+    def bin_order(self) -> list[int]:
+        """Admins tömningsordning (korg-id i ordning). Tom lista = ingen ordning satt."""
+        ordered = [b for b in self.bins if b.active and b.sort_order is not None]
+        return [b.id for b in sorted(ordered, key=lambda b: (b.sort_order, b.id))]
 
     @property
     def bin_count(self) -> int:
@@ -91,6 +100,8 @@ class Bin(Base):
     lng: Mapped[float] = mapped_column(Float)
     area_id: Mapped[int | None] = mapped_column(ForeignKey("areas.id", ondelete="SET NULL"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="ok")
+    # Plats i admins tömningsordning inom leget (1, 2, 3 …). None = ingen plats satt.
+    sort_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status_updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     last_emptied_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     last_emptied_by: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True)
@@ -135,6 +146,70 @@ class Emptying(Base):
     @property
     def area_name(self) -> str | None:
         return self.bin.area_name if self.bin else None
+
+    @property
+    def staff_name(self) -> str | None:
+        return self.staff.name if self.staff else None
+
+
+class AreaTask(Base):
+    """Ytuppgift – en yta i ett leg där personalen ska plocka skräp eller blåsa skräp till en sopmaskin."""
+
+    __tablename__ = "area_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    area_id: Mapped[int | None] = mapped_column(ForeignKey("areas.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="plocka")  # plocka | blasa
+    name: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(String(500), default="")
+    # Ytan som polygon: [[lat, lng], ...] (minst 3 punkter).
+    polygon: Mapped[list] = mapped_column(JSON, default=list)
+    sort_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_done_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    last_done_by: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    area: Mapped[Area | None] = relationship()
+    done_by_staff: Mapped[Staff | None] = relationship()
+
+    @property
+    def area_name(self) -> str | None:
+        return self.area.name if self.area else None
+
+    @property
+    def last_done_by_name(self) -> str | None:
+        return self.done_by_staff.name if self.done_by_staff else None
+
+
+class TaskCompletion(Base):
+    """Logg över utförda ytuppgifter. Fungerar som Emptying: idempotent via client_event_id, ångra sätter undone_at."""
+
+    __tablename__ = "task_completions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_event_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("area_tasks.id", ondelete="CASCADE"), index=True)
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True, index=True)
+    done_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    undone_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    task: Mapped[AreaTask] = relationship()
+    staff: Mapped[Staff | None] = relationship()
+
+    @property
+    def task_name(self) -> str:
+        return self.task.name if self.task else ""
+
+    @property
+    def task_kind(self) -> str:
+        return self.task.kind if self.task else ""
+
+    @property
+    def area_name(self) -> str | None:
+        return self.task.area_name if self.task else None
 
     @property
     def staff_name(self) -> str | None:

@@ -127,10 +127,10 @@ def main() -> int:
         code, _, _ = c.request("GET", "/api/staff")
         report("PASS" if code == 403 else "FAIL", "Personal stoppas från admin-funktioner", f"HTTP {code}")
 
-    # --- Lägen och korgar
+    # --- Leg och korgar
     code, _, areas = c.request("GET", "/api/areas")
     if code != 200 or not areas:
-        report("FAIL", "Hämta lägen", f"HTTP {code}, {len(areas) if isinstance(areas, list) else 0} lägen")
+        report("FAIL", "Hämta leg", f"HTTP {code}, {len(areas) if isinstance(areas, list) else 0} leg")
         return summary()
     area = next((a for a in areas if a["id"] == me.get("default_area_id")), areas[0])
     code, _, bins = c.request("GET", f"/api/areas/{area['id']}/bins")
