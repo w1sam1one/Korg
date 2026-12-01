@@ -7,9 +7,10 @@ import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
 import 'bin_widgets.dart';
+import 'task_widgets.dart';
 
-/// Kartvy som bara visar det valda lägets korgar, färgkodade efter status,
-/// med föreslagen rutt och numrering.
+/// Kartvy som bara visar det valda legets korgar, färgkodade efter status,
+/// med nummer i tömningsordningen, och legets ytor där man plockar eller blåser skräp.
 class BinMap extends StatefulWidget {
   const BinMap({super.key});
 
@@ -49,7 +50,7 @@ class _BinMapState extends State<BinMap> {
     final route = s.route;
     final next = s.nextBin;
 
-    // Zooma automatiskt när läget byts eller en ny rutt räknats fram.
+    // Zooma automatiskt när leget byts eller en ny rutt räknats fram.
     if (_ready) {
       if (bins.isNotEmpty && _fittedArea != s.currentArea?.id) {
         _fittedArea = s.currentArea?.id;
@@ -65,6 +66,33 @@ class _BinMapState extends State<BinMap> {
         int rank(Bin x) => s.isDone(x) ? 0 : (x.id == next?.id ? 2 : 1);
         return rank(a).compareTo(rank(b));
       });
+
+    // Ytor: plocka = heldragen kant, blås = streckad kant, så att typen inte bara syns som färg.
+    final polygons = <Polygon>[
+      for (final t in s.tasks)
+        if (t.polygon.length >= 3)
+          Polygon(
+            points: t.polygon,
+            color: (s.isTaskDone(t) ? kDone : taskColor(t.kind)).withAlpha(60),
+            borderColor: s.isTaskDone(t) ? kDone : taskColor(t.kind),
+            borderStrokeWidth: 4,
+            pattern:
+                t.kind == TaskKind.blasa ? StrokePattern.dashed(segments: const [14, 8]) : const StrokePattern.solid(),
+          ),
+    ];
+    final taskMarkers = <Marker>[
+      for (final t in s.tasks)
+        if (t.polygon.isNotEmpty)
+          Marker(
+            point: t.center,
+            width: 64,
+            height: 64,
+            child: GestureDetector(
+              onTap: () => showTaskSheet(context, t.id),
+              child: Center(child: TaskPin(task: t, done: s.isTaskDone(t), size: 46)),
+            ),
+          ),
+    ];
 
     final markers = <Marker>[
       for (final b in sorted)
@@ -122,6 +150,8 @@ class _BinMapState extends State<BinMap> {
                   ),
                 ],
               ),
+            if (polygons.isNotEmpty) PolygonLayer(polygons: polygons),
+            if (taskMarkers.isNotEmpty) MarkerLayer(markers: taskMarkers),
             MarkerLayer(markers: markers),
             if (s.myPosition != null)
               MarkerLayer(
@@ -213,16 +243,19 @@ class _NextCard extends StatelessWidget {
 
     final Widget content;
     if (total == 0) {
-      content = const Text('Inga korgar i läget', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700));
+      content = const Text('Inga korgar i leget', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700));
     } else if (done == total) {
       content = const Row(children: [
         Icon(Icons.task_alt, size: 36, color: kOk),
         SizedBox(width: 12),
         Expanded(
-            child: Text('Alla korgar i läget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+            child: Text('Alla korgar i leget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
       ]);
     } else if (next == null) {
-      content = Text('${total - done} korgar kvar. Tryck OPTIMERA RUTT för ett förslag på ordning.',
+      content = Text(
+          AppConfig.routeOptimizationEnabled
+              ? '${total - done} korgar kvar. Tryck OPTIMERA RUTT för ett förslag på ordning.'
+              : '${total - done} korgar kvar. Tryck på en korg för att tömma den.',
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600));
     } else {
       final b = next!;

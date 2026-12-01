@@ -47,7 +47,7 @@ class KorgrundanApp extends StatelessWidget {
   }
 }
 
-/// Visar rätt skärm: inloggning -> val av dagens läge -> arbetsvy.
+/// Visar rätt skärm: inloggning -> val av dagens leg -> arbetsvy.
 class RootScreen extends StatelessWidget {
   const RootScreen({super.key});
 

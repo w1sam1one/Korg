@@ -43,7 +43,7 @@ def test_password_change_revokes_tokens(client):
     assert client.get("/api/me", headers=anna).status_code == 401
 
 
-# ------------------------------------------------------------------ lägen och korgar
+# ------------------------------------------------------------------ leg och korgar
 def test_areas_and_bins(client):
     h = login(client, "anna")
     areas = client.get("/api/areas", headers=h).json()
@@ -72,13 +72,13 @@ def test_admin_crud_bin(client):
     )
     assert r.status_code == 201, r.text
     b = r.json()
-    # korrigera position och flytta till annat läge
+    # korrigera position och flytta till annat leg
     r = client.patch(f"/api/bins/{b['id']}", json={"lat": 57.701, "area_id": None}, headers=h)
     assert r.status_code == 200
     assert r.json()["lat"] == 57.701 and r.json()["area_id"] is None
     unassigned = client.get("/api/bins", params={"unassigned": True}, headers=h).json()
     assert [x["id"] for x in unassigned] == [b["id"]]
-    # ogiltigt läge
+    # ogiltigt leg
     assert client.patch(f"/api/bins/{b['id']}", json={"area_id": 9999}, headers=h).status_code == 422
     # utan historik -> raderas på riktigt
     r = client.delete(f"/api/bins/{b['id']}", headers=h)

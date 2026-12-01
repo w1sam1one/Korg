@@ -29,8 +29,8 @@ def csv_safe(value: object) -> str:
 @router.post("/sync", response_model=SyncOut)
 def sync(body: SyncIn, staff: Staff = Depends(current_staff), db: Session = Depends(get_db)):
     """Tar emot appens offline-kö. Varje händelse har ett klient-UUID och kan skickas flera gånger utan dubbletter."""
-    results, bins = apply_ops(db, staff, body.ops)
-    return SyncOut(results=results, bins=bins)
+    results, bins, tasks = apply_ops(db, staff, body.ops)
+    return SyncOut(results=results, bins=bins, tasks=tasks)
 
 
 @router.get("/emptyings", response_model=list[EmptyingOut])
@@ -71,7 +71,7 @@ def list_emptyings(
     tz = ZoneInfo(settings.timezone)
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    w.writerow(["tömd (lokal tid)", "korg-id", "korg", "läge", "personal", "mottagen", "ångrad", "händelse-id"])
+    w.writerow(["tömd (lokal tid)", "korg-id", "korg", "leg", "personal", "mottagen", "ångrad", "händelse-id"])
     for e in rows:
         w.writerow(
             [

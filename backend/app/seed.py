@@ -13,7 +13,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Area, Bin, Staff, utcnow
+from .models import Area, AreaTask, Bin, Staff, utcnow
 from .security import hash_password
 
 DEMO_AREAS: dict[str, list[tuple[str, float, float]]] = {
@@ -54,6 +54,31 @@ DEMO_AREAS: dict[str, list[tuple[str, float, float]]] = {
     ],
 }
 
+# Ytuppgifter: (leg, typ, namn, instruktion, polygon). Ungefärliga ytor, bara för test.
+DEMO_TASKS: list[tuple[str, str, str, str, list[list[float]]]] = [
+    (
+        "Centrum Nord",
+        "plocka",
+        "Brunnsparken, gräsytan",
+        "Plocka skräp på gräset och runt bänkarna.",
+        [[57.70720, 11.96800], [57.70720, 11.96930], [57.70650, 11.96930], [57.70650, 11.96800]],
+    ),
+    (
+        "Centrum Syd",
+        "blasa",
+        "Kungsportsplatsen, trottoaren",
+        "Blås skräpet ut mot gatan innan sopmaskinen kommer.",
+        [[57.70440, 11.96920], [57.70440, 11.97010], [57.70400, 11.97010], [57.70400, 11.96920]],
+    ),
+    (
+        "Haga/Linné",
+        "plocka",
+        "Järntorget, runt fontänen",
+        "",
+        [[57.70010, 11.95260], [57.70010, 11.95340], [57.69970, 11.95340], [57.69970, 11.95260]],
+    ),
+]
+
 DEMO_STAFF = [
     ("Admin", "admin", "admin", None),
     ("Anna Andersson", "anna", "staff", "Centrum Nord"),
@@ -86,6 +111,8 @@ def seed_demo(db: Session, password: str | None = None) -> dict[str, str] | None
                     lock_method="nyckel",
                 )
             )
+    for area_name, kind, name, note, polygon in DEMO_TASKS:
+        db.add(AreaTask(area_id=areas[area_name].id, kind=kind, name=name, note=note, polygon=polygon))
     creds: dict[str, str] = {}
     for name, username, role, area in DEMO_STAFF:
         pw = password or os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(9)

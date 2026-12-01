@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Status = Literal["ok", "snart_full", "full"]
+TaskKind = Literal["plocka", "blasa"]
 Role = Literal["staff", "admin"]
 
 
@@ -19,12 +20,20 @@ class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# ---------- Läge ----------
+# ---------- Leg (hette "läge" före version 1.3; i API:t heter det area) ----------
 class AreaOut(ORM):
     id: int
     name: str
     bin_ids: list[int]
     bin_count: int
+    # Admins tömningsordning (korg-id i ordning). Tom = ingen ordning satt. Ny i API 1.2.
+    bin_order: list[int] = []
+
+
+class AreaOrderIn(BaseModel):
+    """Hela tömningsordningen för ett leg. Korgar i leget som inte finns med blir utan plats."""
+
+    bin_ids: list[int] = Field(max_length=1000)
 
 
 class AreaIn(BaseModel):
@@ -40,6 +49,7 @@ class BinOut(ORM):
     area_id: int | None
     area_name: str | None
     status: Status
+    sort_order: int | None = None
     status_updated_at: datetime | None
     last_emptied_at: datetime | None
     last_emptied_by: int | None
@@ -65,6 +75,79 @@ class BinUpdate(BaseModel):
     status: Status | None = None
     lock_method: str | None = Field(default=None, max_length=50)
     active: bool | None = None
+
+
+# ---------- Ytuppgift ----------
+Polygon = list[list[float]]
+
+
+def _check_polygon(v: Polygon | None) -> Polygon | None:
+    if v is None:
+        return v
+    if not 3 <= len(v) <= 200:
+        raise ValueError("Ytan måste ha mellan 3 och 200 punkter")
+    for p in v:
+        if len(p) != 2 or not (-90 <= p[0] <= 90) or not (-180 <= p[1] <= 180):
+            raise ValueError("Varje punkt ska vara [lat, lng]")
+    return [[float(p[0]), float(p[1])] for p in v]
+
+
+class TaskOut(ORM):
+    id: int
+    area_id: int | None
+    area_name: str | None
+    kind: TaskKind
+    name: str
+    note: str
+    polygon: Polygon
+    sort_order: int | None
+    last_done_at: datetime | None
+    last_done_by: int | None
+    last_done_by_name: str | None
+    active: bool
+
+
+class TaskCreate(BaseModel):
+    area_id: int
+    kind: TaskKind
+    name: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=500)
+    polygon: Polygon
+    sort_order: int | None = Field(default=None, ge=1, le=10000)
+
+    @field_validator("polygon")
+    @classmethod
+    def check_polygon(cls, v):
+        return _check_polygon(v)
+
+
+class TaskUpdate(BaseModel):
+    area_id: int | None = None
+    kind: TaskKind | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    note: str | None = Field(default=None, max_length=500)
+    polygon: Polygon | None = None
+    sort_order: int | None = Field(default=None, ge=1, le=10000)
+    active: bool | None = None
+
+    @field_validator("polygon")
+    @classmethod
+    def check_polygon(cls, v):
+        return _check_polygon(v)
+
+
+class TaskCompletionOut(ORM):
+    id: int
+    client_event_id: str
+    task_id: int
+    task_name: str
+    task_kind: str
+    area_name: str | None
+    staff_id: int | None
+    staff_name: str | None
+    done_at: datetime
+    received_at: datetime
+    undone_at: datetime | None
 
 
 # ---------- Personal ----------
@@ -136,9 +219,10 @@ class SyncOp(BaseModel):
     """En köad händelse från appen. id = klientens UUID (idempotensnyckel)."""
 
     id: str = Field(min_length=8, max_length=64)
-    type: Literal["empty", "undo_empty", "status"]
+    type: Literal["empty", "undo_empty", "status", "task_done", "undo_task_done"]
     at: datetime
     bin_id: int | None = None
+    task_id: int | None = None
     status: Status | None = None
     target_id: str | None = Field(default=None, max_length=64)
 
@@ -163,6 +247,7 @@ class SyncResult(BaseModel):
 class SyncOut(BaseModel):
     results: list[SyncResult]
     bins: list[BinOut]
+    tasks: list[TaskOut] = []
 
 
 class StatusIn(BaseModel):

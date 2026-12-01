@@ -3,16 +3,17 @@
 ## Vad appen är
 
 Ett internt driftverktyg för gaturenhållningen i Göteborgs kommun (Centrum). Personal som
-vikarierar i ett okänt **läge** (arbetsområde) ska se vilka papperskorgar som hör dit, var de står
+vikarierar i ett okänt **leg** (arbetsområde, hette "läge" före 1.3.0) ska se vilka papperskorgar som hör dit, var de står
 och i vilken ordning de bör tömmas. Varje tömning sparas på servern med tid och person, även
 när mobiltäckningen är dålig.
 
-- **mobile/**: Flutter-app (Android + iOS) för personalen: inloggning, val av dagens läge,
-  karta (flutter_map + OSM), "Optimera rutt", avbockningslista, offline-kö (Hive).
+- **mobile/**: Flutter-app (Android + iOS) för personalen: inloggning, val av dagens leg,
+  karta (flutter_map + OSM), admins tömningsordning, ytor att städa (plocka skräp / blåsa till
+  sopmaskin), avbockningslista, offline-kö (Hive). "Optimera rutt" är avstängd sedan 1.3.0.
 - **backend/**: FastAPI + SQLAlchemy + Alembic (SQLite eller Postgres). REST-API, synk av
   offline-kön, ruttoptimering (OSRM på Proxmox, Google Routes API eller en lokal reserv).
-- **backend/admin/**: admin-webb (vanlig HTML/JS och Leaflet, inget byggsteg) för korgar, lägen,
-  personal och tömningslogg.
+- **backend/admin/**: admin-webb (vanlig HTML/JS och Leaflet, inget byggsteg) för korgar, leg,
+  tömningsordning, ytor att städa, personal och logg.
 - **osrm/**: skript för en egen OSRM-server (gångprofil, Göteborg).
 
 Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör ändringar) och
@@ -24,18 +25,24 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte (senast 2026-11-30)
+## Status – vad som är verifierat och inte (senast 2026-12-01)
 
-- Backend: **42 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
+- **Version 1.3.0 (2026-12-01): leg, admins ordning och ytor att städa.** Wisam bestämde: "läge" heter
+  "leg" i all text (API:t heter fortfarande `area`), admins tömningsordning gäller alltid, och
+  "Optimera rutt" ska vara borta ur appen "för nu" (`AppConfig.routeOptimizationEnabled = false`,
+  serverns endpoint finns kvar). Migrering 0002. Admin-webbens nya flik "Ordning och ytor" är provad i
+  Chromium mot en lokal server (ordna, spara, rita yta, inga CSP-fel). Appens nya skärmar är bara
+  testade med `flutter test`, inte i emulator.
+- Backend: **59 pytest-tester gröna**, `ruff check` (inklusive bandit-reglerna `S`) och
   `ruff format --check` är rena. Röktestet mot en lokal server med demodata ger 10 godkända och
   1 varning (att `/docs` är påslagen, vilket den ska vara i testläget).
 - Admin-webben är testad i Chromium under den strikta CSP:n (2026-10-10). Kartlagret skickar bara
   ursprunget som Referer (`referrerPolicy: 'strict-origin'`). Svaret från den riktiga OSM-servern är
   inte kontrollerat från molnmiljön (den når inte OSM).
-- **Flutter-appen, version 1.2.0:** `./setup.sh --allow-http`, `flutter analyze` (inga fel),
-  `dart format --set-exit-if-changed` och `flutter test` (**20 gröna tester**) går igenom med
-  Flutter 3.47.7 / Dart 3.13.5. Med senaste stabila (Flutter 3.50.1 / Dart 3.14.0) är format och de 20
-  testerna också gröna, men `flutter analyze` ger 11 upplysningar: `package:flutter/material.dart` är
+- **Flutter-appen, version 1.3.0:** `./setup.sh --allow-http`, `flutter analyze` (inga fel),
+  `dart format --set-exit-if-changed` och `flutter test` gick igenom med Flutter 3.47.7 / Dart 3.13.5
+  för 1.2.0. Version 1.3.0 är provad med senaste stabila (Flutter 3.50.1 / Dart 3.14.0): format och
+  **35 gröna tester**, men `flutter analyze` ger 13 upplysningar: `package:flutter/material.dart` är
   föråldrad och ska bytas mot paketet `material_ui`. CI kör därför `flutter analyze --no-fatal-infos`
   (som `setup.sh`). `patch_platforms.py` är kontrollerad: behörigheter i manifestet,
   `minSdk 23`, platstexten och `NSAllowsLocalNetworking` i Info.plist blir rätt.
@@ -83,7 +90,7 @@ flutter analyze && flutter test
 flutter run --dart-define=API_URL=http://10.0.2.2:8000   # Android-emulator
 ```
 
-Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (Haga/Linné), alla med lösenordet `demo12345`.
+Demokonton (demodatan har också en yta att städa per leg): `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (Haga/Linné), alla med lösenordet `demo12345`.
 
 ## Regler – bryt inte mot dessa
 
@@ -91,7 +98,7 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
   med klient-UUID till `POST /api/sync`. Servern jämför tidsstämplar, den skriver aldrig över blint.
   Ändra inte detta utan tester för dubbletter, fel ordning och ångra.
 - **Tömningsloggen är bevis.** Ångra sätter `undone_at`, och korgar med historik arkiveras i
-  stället för att raderas.
+  stället för att raderas. Samma sak gäller loggen över utförda ytor (`task_completions`).
 - **Ändrar du `app/models.py` ska det skapas en Alembic-migrering.** `test_migrations.py` fäller annars.
 - **API:t ska vara bakåtkompatibelt.** Lägg till fält, ta inte bort dem. Vid app-ändringar höjer
   du `AppConfig.appVersion` **och** `version:` i `pubspec.yaml`. Gamla appar stoppas med `MIN_APP_VERSION`.
@@ -106,8 +113,8 @@ Demokonton: `admin`, `anna` (Centrum Nord), `bertil` (Centrum Syd), `cecilia` (H
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Gå igenom TESTA.md avsnitt 5 i emulatorn** med APK:n från CI eller ett eget bygge, och rätta det som
-   inte stämmer i gränssnittet.
+1. **Gå igenom TESTA.md avsnitt 4 (admin: Ordning och ytor) och avsnitt 5 i emulatorn** (admins ordning,
+   ytor, KLAR/ÅNGRA) med APK:n från CI eller ett eget bygge, och rätta det som inte stämmer i gränssnittet.
 2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya
    fallen för F1–F3), låst serveradress och fälttest med handskar.
 3. **iPhone:** bygg på en Mac med Xcode och gör avsnitt B i TESTA-CHECKLISTA.md. Appen ska fungera på både

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../state/app_scope.dart';
 import '../widgets/bin_list.dart';
 import '../widgets/bin_map.dart';
@@ -49,10 +50,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final plan = await s.optimizeRoute();
     if (plan == null || !mounted) return;
     final mins = plan.durationS != null ? ' · ca ${(plan.durationS! / 60).round()} min' : '';
-    // Utan position börjar rutten vid en ytterkant av läget – säg varför.
+    // Utan position börjar rutten vid en ytterkant av leget – säg varför.
     final noPos = s.lastRouteUsedPosition
         ? ''
-        : '\nDin position saknas, så rutten börjar i utkanten av läget. Slå på platstjänster för ett bättre förslag.';
+        : '\nDin position saknas, så rutten börjar i utkanten av leget. Slå på platstjänster för ett bättre förslag.';
     messenger.showSnackBar(SnackBar(
       duration: Duration(seconds: s.lastRouteUsedPosition ? 4 : 8),
       content: Text('Rutt klar: ${plan.order.length} korgar, ${formatDistance(plan.distanceM)}$mins$noPos'),
@@ -129,10 +130,10 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.more_vert, size: 34),
             onSelected: _onMenu,
             itemBuilder: (_) => [
-              _item(_MenuAction.switchArea, Icons.swap_horiz, 'Byt läge'),
+              _item(_MenuAction.switchArea, Icons.swap_horiz, 'Byt leg'),
               _item(_MenuAction.newRound, Icons.restart_alt, 'Starta ny runda'),
               _item(_MenuAction.history, Icons.history, 'Min historik'),
-              _item(_MenuAction.theme, dark ? Icons.light_mode : Icons.dark_mode, dark ? 'Ljust läge' : 'Mörkt läge'),
+              _item(_MenuAction.theme, dark ? Icons.light_mode : Icons.dark_mode, dark ? 'Ljust tema' : 'Mörkt tema'),
               _item(_MenuAction.logout, Icons.logout, 'Logga ut'),
             ],
           ),
@@ -153,20 +154,22 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: SizedBox(
-                width: double.infinity,
-                height: 72,
-                child: FilledButton.icon(
-                  onPressed: s.routing ? null : _optimize,
-                  icon: s.routing
-                      ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3))
-                      : const Icon(Icons.route, size: 32),
-                  label: Text(s.routing ? 'BERÄKNAR…' : 'OPTIMERA RUTT'),
+            // "Optimera rutt" är avstängd så länge admin bestämmer ordningen (AppConfig).
+            if (AppConfig.routeOptimizationEnabled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 72,
+                  child: FilledButton.icon(
+                    onPressed: s.routing ? null : _optimize,
+                    icon: s.routing
+                        ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3))
+                        : const Icon(Icons.route, size: 32),
+                    label: Text(s.routing ? 'BERÄKNAR…' : 'OPTIMERA RUTT'),
+                  ),
                 ),
               ),
-            ),
             NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),

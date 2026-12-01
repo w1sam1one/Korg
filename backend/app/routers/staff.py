@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/staff", tags=["personal"])
 
 def _check_area(db: Session, area_id: int | None) -> None:
     if area_id is not None and db.get(Area, area_id) is None:
-        raise HTTPException(422, "Läget finns inte")
+        raise HTTPException(422, "Leget finns inte")
 
 
 @router.get("", response_model=list[StaffOut])

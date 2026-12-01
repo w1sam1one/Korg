@@ -36,6 +36,9 @@ class Bin {
   final int? lastEmptiedBy;
   final String? lastEmptiedByName;
 
+  /// Plats i admins tömningsordning (1, 2, 3 …), eller null om admin inte satt någon.
+  final int? sortOrder;
+
   /// Löst fält för en framtida RFID-koppling. Visas bara som text i denna fas.
   final String lockMethod;
 
@@ -51,6 +54,7 @@ class Bin {
     this.lastEmptiedAt,
     this.lastEmptiedBy,
     this.lastEmptiedByName,
+    this.sortOrder,
     this.lockMethod = 'nyckel',
   });
 
@@ -68,6 +72,7 @@ class Bin {
         lastEmptiedAt: _date(j['last_emptied_at']),
         lastEmptiedBy: j['last_emptied_by'] as int?,
         lastEmptiedByName: j['last_emptied_by_name'] as String?,
+        sortOrder: j['sort_order'] as int?,
         lockMethod: (j['lock_method'] as String?) ?? 'nyckel',
       );
 
@@ -83,6 +88,7 @@ class Bin {
         'last_emptied_at': lastEmptiedAt?.toUtc().toIso8601String(),
         'last_emptied_by': lastEmptiedBy,
         'last_emptied_by_name': lastEmptiedByName,
+        'sort_order': sortOrder,
         'lock_method': lockMethod,
       };
 
@@ -98,6 +104,7 @@ class Bin {
         lastEmptiedAt: lastEmptiedAt,
         lastEmptiedBy: lastEmptiedBy,
         lastEmptiedByName: lastEmptiedByName,
+        sortOrder: sortOrder,
         lockMethod: lockMethod,
       );
 
@@ -114,17 +121,21 @@ class Bin {
         lastEmptiedAt: at,
         lastEmptiedBy: by,
         lastEmptiedByName: byName,
+        sortOrder: sortOrder,
         lockMethod: lockMethod,
       );
 }
 
-/// Läge
+/// Leg – ett arbetsområde (hette "läge" före version 1.3; i API:t heter det area).
 class Area {
   final int id;
   final String name;
   final List<int> binIds;
 
-  const Area({required this.id, required this.name, this.binIds = const []});
+  /// Admins tömningsordning (korg-id i ordning). Tom = ingen ordning satt.
+  final List<int> binOrder;
+
+  const Area({required this.id, required this.name, this.binIds = const [], this.binOrder = const []});
 
   int get binCount => binIds.length;
 
@@ -132,9 +143,105 @@ class Area {
         id: j['id'] as int,
         name: j['name'] as String,
         binIds: ((j['bin_ids'] as List?) ?? const []).cast<int>(),
+        binOrder: ((j['bin_order'] as List?) ?? const []).cast<int>(),
       );
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'bin_ids': binIds};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'bin_ids': binIds, 'bin_order': binOrder};
+}
+
+/// Typ av ytuppgift.
+enum TaskKind { plocka, blasa }
+
+TaskKind taskKindFromApi(String? s) => s == 'blasa' ? TaskKind.blasa : TaskKind.plocka;
+
+String taskKindToApi(TaskKind k) => k == TaskKind.blasa ? 'blasa' : 'plocka';
+
+String taskKindLabel(TaskKind k) => switch (k) {
+      TaskKind.plocka => 'PLOCKA SKRÄP',
+      TaskKind.blasa => 'BLÅS TILL SOPMASKIN',
+    };
+
+/// Ytuppgift – en yta i leget där personalen plockar skräp eller blåser skräp till sopmaskinen.
+class AreaTask {
+  final int id;
+  final int? areaId;
+  final TaskKind kind;
+  final String name;
+  final String note;
+  final List<LatLng> polygon;
+  final int? sortOrder;
+  final DateTime? lastDoneAt;
+  final int? lastDoneBy;
+  final String? lastDoneByName;
+
+  const AreaTask({
+    required this.id,
+    required this.name,
+    required this.polygon,
+    this.areaId,
+    this.kind = TaskKind.plocka,
+    this.note = '',
+    this.sortOrder,
+    this.lastDoneAt,
+    this.lastDoneBy,
+    this.lastDoneByName,
+  });
+
+  /// Ytans mittpunkt (medelvärdet av hörnen) – där symbolen ritas på kartan.
+  LatLng get center {
+    if (polygon.isEmpty) return const LatLng(0, 0);
+    var lat = 0.0, lng = 0.0;
+    for (final p in polygon) {
+      lat += p.latitude;
+      lng += p.longitude;
+    }
+    return LatLng(lat / polygon.length, lng / polygon.length);
+  }
+
+  factory AreaTask.fromJson(Map<String, dynamic> j) => AreaTask(
+        id: j['id'] as int,
+        areaId: j['area_id'] as int?,
+        kind: taskKindFromApi(j['kind'] as String?),
+        name: j['name'] as String,
+        note: (j['note'] as String?) ?? '',
+        polygon: [
+          for (final p in (j['polygon'] as List?) ?? const [])
+            LatLng(((p as List)[0] as num).toDouble(), (p[1] as num).toDouble()),
+        ],
+        sortOrder: j['sort_order'] as int?,
+        lastDoneAt: _date(j['last_done_at']),
+        lastDoneBy: j['last_done_by'] as int?,
+        lastDoneByName: j['last_done_by_name'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'area_id': areaId,
+        'kind': taskKindToApi(kind),
+        'name': name,
+        'note': note,
+        'polygon': [
+          for (final p in polygon) [p.latitude, p.longitude],
+        ],
+        'sort_order': sortOrder,
+        'last_done_at': lastDoneAt?.toUtc().toIso8601String(),
+        'last_done_by': lastDoneBy,
+        'last_done_by_name': lastDoneByName,
+      };
+
+  /// Sätter "senast klar" explicit (även till null, t.ex. vid ångra).
+  AreaTask withDone(DateTime? at, int? by, String? byName) => AreaTask(
+        id: id,
+        areaId: areaId,
+        kind: kind,
+        name: name,
+        note: note,
+        polygon: polygon,
+        sortOrder: sortOrder,
+        lastDoneAt: at,
+        lastDoneBy: by,
+        lastDoneByName: byName,
+      );
 }
 
 /// Personal
@@ -225,15 +332,21 @@ class RoutePlan {
 class PendingOp {
   /// Klient-UUID. Servern använder det för att inte registrera samma händelse två gånger.
   final String id;
-  final String type; // empty | undo_empty | status
+  final String type; // empty | undo_empty | status | task_done | undo_task_done
   final int staffId;
   final int? binId;
+
+  /// Ytuppgiften för task_done / undo_task_done.
+  final int? taskId;
   final DateTime at;
   final String? status;
   final String? targetId;
 
   /// Korgens tillstånd före händelsen – används för att kunna ångra lokalt.
   final Map<String, dynamic>? prevBin;
+
+  /// Ytuppgiftens tillstånd före händelsen – används för att kunna ångra lokalt.
+  final Map<String, dynamic>? prevTask;
   final DateTime createdAt;
 
   /// Löpnummer i kön. Bestämmer i vilken ordning händelserna skickas. Telefonens
@@ -252,9 +365,11 @@ class PendingOp {
     required this.at,
     required this.createdAt,
     this.binId,
+    this.taskId,
     this.status,
     this.targetId,
     this.prevBin,
+    this.prevTask,
     this.seq = 0,
     this.sent = false,
   });
@@ -266,9 +381,11 @@ class PendingOp {
         at: at,
         createdAt: createdAt,
         binId: binId,
+        taskId: taskId,
         status: status,
         targetId: targetId,
         prevBin: prevBin,
+        prevTask: prevTask,
         seq: seq ?? this.seq,
         sent: sent ?? this.sent,
       );
@@ -285,10 +402,12 @@ class PendingOp {
         type: j['type'] as String,
         staffId: j['staff_id'] as int,
         binId: j['bin_id'] as int?,
+        taskId: j['task_id'] as int?,
         at: DateTime.parse(j['at'] as String),
         status: j['status'] as String?,
         targetId: j['target_id'] as String?,
         prevBin: (j['prev_bin'] as Map?)?.cast<String, dynamic>(),
+        prevTask: (j['prev_task'] as Map?)?.cast<String, dynamic>(),
         createdAt: DateTime.parse(j['created_at'] as String),
         seq: j['seq'] as int? ?? 0,
         // Saknas uppgiften (äldre appversion) vet vi inte – räkna med att den kan ha skickats.
@@ -300,10 +419,12 @@ class PendingOp {
         'type': type,
         'staff_id': staffId,
         'bin_id': binId,
+        'task_id': taskId,
         'at': at.toUtc().toIso8601String(),
         'status': status,
         'target_id': targetId,
         'prev_bin': prevBin,
+        'prev_task': prevTask,
         'created_at': createdAt.toUtc().toIso8601String(),
         'seq': seq,
         'sent': sent,
@@ -315,6 +436,7 @@ class PendingOp {
         'type': type,
         'at': at.toUtc().toIso8601String(),
         if (binId != null) 'bin_id': binId,
+        if (taskId != null) 'task_id': taskId,
         if (status != null) 'status': status,
         if (targetId != null) 'target_id': targetId,
       };

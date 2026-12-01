@@ -5,8 +5,9 @@
   python -m app.cli import-csv korgar.csv
   python -m app.cli purge-log --older-than-days 365   # gallring (GDPR)
 
-CSV-format (semikolon, rubrikrad):  namn;lat;lng;läge;lås
-Läget skapas om det inte finns. Kolumnen lås är valfri (standard "nyckel").
+CSV-format (semikolon, rubrikrad):  namn;lat;lng;leg;lås
+Leget skapas om det inte finns. Den gamla kolumnrubriken "läge" fungerar också.
+Kolumnen lås är valfri (standard "nyckel").
 """
 
 from __future__ import annotations
@@ -21,10 +22,10 @@ from sqlalchemy import delete, func, select
 
 from .db import SessionLocal
 from .migrate import upgrade_database
-from .models import Area, Bin, Emptying, Staff, utcnow
+from .models import Area, AreaTask, Bin, Emptying, Staff, TaskCompletion, utcnow
 from .security import hash_password
 from .seed import seed_demo
-from .services import recompute_last_emptied
+from .services import recompute_last_done, recompute_last_emptied
 
 
 def create_admin(username: str, name: str) -> None:
@@ -44,7 +45,7 @@ def import_csv(path: str) -> None:
     with SessionLocal() as db, open(path, newline="", encoding="utf-8-sig") as f:
         areas = {a.name: a for a in db.scalars(select(Area)).all()}
         for row in csv.DictReader(f, delimiter=";"):
-            area_name = (row.get("läge") or row.get("lage") or "").strip()
+            area_name = (row.get("leg") or row.get("läge") or row.get("lage") or "").strip()
             area = None
             if area_name:
                 area = areas.get(area_name)
@@ -68,7 +69,7 @@ def import_csv(path: str) -> None:
 
 
 def purge_log(days: int, dry_run: bool) -> None:
-    """Gallrar tömningsloggen. Loggen visar vem som gjort vad och när – det är
+    """Gallrar tömningsloggen och loggen för ytuppgifter. Loggen visar vem som gjort vad och när – det är
     personuppgifter och ska inte sparas längre än verksamheten behöver."""
     if days < 30:
         sys.exit("Ange minst 30 dagar.")
@@ -76,8 +77,9 @@ def purge_log(days: int, dry_run: bool) -> None:
     with SessionLocal() as db:
         q = select(func.count()).select_from(Emptying).where(Emptying.emptied_at < cutoff)
         n = db.scalar(q) or 0
+        nt = db.scalar(select(func.count()).select_from(TaskCompletion).where(TaskCompletion.done_at < cutoff)) or 0
         if dry_run:
-            print(f"{n} tömningar är äldre än {days} dagar (inget raderat, --dry-run).")
+            print(f"{n} tömningar och {nt} utförda uppgifter är äldre än {days} dagar (inget raderat, --dry-run).")
             return
         affected = set(db.scalars(select(Emptying.bin_id).where(Emptying.emptied_at < cutoff).distinct()).all())
         db.execute(delete(Emptying).where(Emptying.emptied_at < cutoff))
@@ -90,8 +92,25 @@ def purge_log(days: int, dry_run: bool) -> None:
         ).all()
         for b in orphans:
             db.delete(b)
+        # Samma sak för ytuppgifterna.
+        affected_tasks = set(
+            db.scalars(select(TaskCompletion.task_id).where(TaskCompletion.done_at < cutoff).distinct()).all()
+        )
+        db.execute(delete(TaskCompletion).where(TaskCompletion.done_at < cutoff))
+        for t in db.scalars(select(AreaTask).where(AreaTask.id.in_(affected_tasks))).all():
+            recompute_last_done(db, t)
+        task_orphans = db.scalars(
+            select(AreaTask).where(
+                AreaTask.active.is_(False), ~AreaTask.id.in_(select(TaskCompletion.task_id).distinct())
+            )
+        ).all()
+        for t in task_orphans:
+            db.delete(t)
         db.commit()
-    print(f"{n} tömningar äldre än {days} dagar raderade, {len(orphans)} arkiverade korgar borttagna.")
+    print(
+        f"{n} tömningar och {nt} utförda uppgifter äldre än {days} dagar raderade, "
+        f"{len(orphans)} arkiverade korgar och {len(task_orphans)} arkiverade uppgifter borttagna."
+    )
 
 
 def main() -> None:

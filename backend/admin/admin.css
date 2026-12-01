@@ -130,3 +130,21 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   .topbar { flex-wrap: wrap; }
   .table { display: block; overflow-x: auto; }
 }
+
+/* Ordning och ytor */
+.grow { flex: 1; margin: 0; }
+.order-list { max-height: 46vh; }
+.order-list li { cursor: default; }
+.order-list .num { min-width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--primary-text); font-weight: 700; font-size: 13px; flex-shrink: 0; }
+.order-list button { padding: 6px 10px; min-width: 40px; }
+.order-list button:disabled { opacity: 0.35; cursor: default; }
+.kind { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 2px solid currentColor; flex-shrink: 0; }
+.kind.plocka { color: #00695c; }
+.kind.blasa { color: #6a1b9a; border-style: dashed; }
+@media (prefers-color-scheme: dark) {
+  .kind.plocka { color: #4db6ac; }
+  .kind.blasa { color: #ce93d8; }
+}
+.num-pin { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #003d7a; color: #fff; font-weight: 800; font-size: 14px; border: 3px solid #fff; box-shadow: 0 1px 4px #0008; }
+.vertex { width: 16px; height: 16px; border-radius: 3px; background: #fff; border: 3px solid #111; cursor: move; }
+.sidebar .card .row { flex-wrap: wrap; }

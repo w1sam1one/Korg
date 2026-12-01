@@ -5,7 +5,7 @@ import 'package:latlong2/latlong.dart';
 class AppConfig {
   /// Appens version. Skickas till servern i varje anrop (X-App-Version) så att
   /// servern kan be gamla appar uppdatera (MIN_APP_VERSION). Håll i takt med pubspec.yaml.
-  static const String appVersion = '1.2.0';
+  static const String appVersion = '1.3.0';
 
   /// 10.0.2.2 = datorn som kör Android-emulatorn.
   static const String defaultApiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000');
@@ -23,6 +23,11 @@ class AppConfig {
 
   /// Identifierar appen mot kartservern (krävs av OSM).
   static const String userAgentPackageName = 'se.korgrundan.app';
+
+  /// Knappen "Optimera rutt". Avstängd sedan 1.3.0: admin bestämmer tömningsordningen
+  /// i varje leg. Koden (och serverns /api/route/optimize) finns kvar så att den kan
+  /// slås på igen senare.
+  static const bool routeOptimizationEnabled = false;
 
   /// Hur ofta appen försöker synka och hämta ändringar.
   static const Duration syncInterval = Duration(seconds: 30);

@@ -1,6 +1,6 @@
 # Korgrundan
 
-Ett internt driftverktyg för gaturenhållningen. Personal som vikarierar i ett okänt läge ser
+Ett internt driftverktyg för gaturenhållningen. Personal som vikarierar i ett okänt **leg** (arbetsområde) ser
 **vilka papperskorgar som hör dit, var de står och i vilken ordning de bör tömmas**. Varje tömning
 sparas på servern med tid och person, även när mobiltäckningen är dålig.
 
@@ -48,7 +48,7 @@ DEMO_SEED=1 DEMO_PASSWORD=demo12345 DOCS_ENABLED=1 ROUTE_PROVIDER=local \
 - API-dokumentation (Swagger): `http://<server>:8000/docs` (bara när `DOCS_ENABLED=1`)
 - Tester: se **[TESTA.md](TESTA.md)**
 
-Demodatan innehåller tre lägen i Göteborg centrum (Centrum Nord, Centrum Syd, Haga/Linné) med
+Demodatan innehåller tre leg i Göteborg centrum (Centrum Nord, Centrum Syd, Haga/Linné) med
 ungefärliga, påhittade positioner, samt kontona `admin`, `anna`, `bertil` och `cecilia`.
 **Byt lösenord och ersätt korgarna innan skarp drift.**
 
@@ -125,26 +125,31 @@ struntar i en adress som sparats av ett tidigare testbygge.
 
 **Flöde i appen**
 
-1. Logga in → **välj läge för dagen**: ditt ordinarie läge ligger överst, alla andra lägen nedanför
+1. Logga in → **välj leg för dagen**: ditt ordinarie leg ligger överst, alla andra leg nedanför
    (vikariat/extrapersonal). Frågan kommer en gång per dag, aldrig mitt i ett pass.
-2. **Karta**: bara lägets korgar, färg efter status (grön OK, gul snart full, röd full, grå = tömd
+2. **Karta**: bara legets korgar, färg efter status (grön OK, gul snart full, röd full, grå = tömd
    i denna runda). Status visas också som symbol och text, så färgen är aldrig enda ledtråden.
-3. **OPTIMERA RUTT**: använder din position som start och visar ordningen som nummer på kartan
-   och i listan. Kortet längst ner visar **NÄSTA** korg med en stor **TÖMD**-knapp.
-4. **Lista**: avbockning i ruttordning med 76 dp stora knappar. Efter varje tömning visas
+3. **Tömningsordning**: admin bestämmer i vilken ordning korgarna i varje leg ska tömmas.
+   Ordningen visas som nummer på kartan och i listan, och kortet längst ner visar **NÄSTA** korg
+   med en stor **TÖMD**-knapp. (Knappen *Optimera rutt* är avstängd sedan 1.3.0, se
+   `AppConfig.routeOptimizationEnabled`. Serverns ruttberäkning finns kvar.)
+4. **Ytor att städa**: admin ritar ytor i legen där man ska **plocka skräp** eller **blåsa skräp
+   till sopmaskinen**. De syns på kartan (heldragen kant = plocka, streckad = blås, med symbol) och
+   under korgarna i listan, med en stor **KLAR**-knapp. Klar sparas på servern som tömningarna.
+5. **Lista**: avbockning i tömningsordning med 76 dp stora knappar. Efter varje tömning visas
    **ÅNGRA** i 6 sekunder (felknapp med handskar). Tryck på en korg för detaljer, statusrapport
    (OK / snart full / full) och vägbeskrivning.
-5. Menyn: byt läge, starta ny runda (t.ex. eftermiddag), min historik, mörkt läge, logga ut.
+6. Menyn: byt leg, starta ny runda (t.ex. eftermiddag), min historik, mörkt tema, logga ut.
 
 **Design för utomhusbruk:** alla tryckytor är minst 64 dp, texten är större än standard och
-kontrasten hög (svart/vitt). Mörkt läge finns för tidiga vintermorgnar. Telefonens textstorlek
+kontrasten hög (svart/vitt). Mörkt tema finns för tidiga vintermorgnar. Telefonens textstorlek
 respekteras upp till 130 %, lösenordet kan visas (lätt att skriva fel med handskar) och
 skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
 
 ### Offline – så fungerar det
 
-- Dagens läge, korgar och rutt cachas i Hive. Kartbilder cachas av flutter_map.
-- Varje tömning och statusrapport läggs först i en **lokal kö** (Hive) och syns direkt i appen.
+- Dagens leg, korgar och ytor cachas i Hive. Kartbilder cachas av flutter_map.
+- Varje tömning, utförd yta och statusrapport läggs först i en **lokal kö** (Hive) och syns direkt i appen.
 - Kön skickas till `POST /api/sync` direkt, var 30:e sekund och när appen öppnas igen.
 - Varje händelse har ett **UUID**. Servern registrerar den bara en gång, även om den skickas flera gånger.
 - Servern tål händelser i fel ordning: en tömning kl. 08:10 som synkas efter en från 08:40 skriver
@@ -160,18 +165,22 @@ skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
 |---|---|---|---|
 | POST | `/api/auth/login` | alla | Inloggning → token (spärr efter 8 felförsök) |
 | GET | `/api/me`, `/api/me/history` | personal | Egen profil och historik av tömda korgar |
-| GET | `/api/areas` | personal | Lägen med lista av korg-id |
-| GET | `/api/areas/{id}/bins` | personal | Korgar i ett läge |
-| POST/PATCH/DELETE | `/api/areas…` | admin | Hantera lägen |
+| GET | `/api/areas` | personal | Leg med lista av korg-id och admins ordning (`bin_order`) |
+| GET | `/api/areas/{id}/bins` | personal | Korgar i ett leg, i admins ordning (`sort_order`) |
+| GET | `/api/areas/{id}/tasks` | personal | Ytor att städa i ett leg |
+| POST/PATCH/DELETE | `/api/areas…` | admin | Hantera leg |
+| PUT | `/api/areas/{id}/order` | admin | Bestäm tömningsordningen (tom lista tar bort den) |
+| GET/POST/PATCH/DELETE | `/api/tasks…` | admin | Ytor: `plocka` eller `blasa`, namn, instruktion, polygon |
+| GET | `/api/task-completions` | admin | Logg över utförda ytor |
 | GET/POST/PATCH/DELETE | `/api/bins…` | admin (GET: alla) | Korgar (CRUD) |
 | POST | `/api/bins/{id}/status` | personal | Rapportera fyllnadsgrad |
-| POST | `/api/sync` | personal | Offline-kö: `empty`, `undo_empty`, `status` |
+| POST | `/api/sync` | personal | Offline-kö: `empty`, `undo_empty`, `status`, `task_done`, `undo_task_done` |
 | GET | `/api/emptyings?format=csv` | admin | Tömningslogg med filter, CSV-export |
 | POST | `/api/route/optimize` | personal | Föreslagen ordning + geometri (max 10/min per person) |
-| GET/POST/PATCH | `/api/staff…` | admin | Personal, ordinarie läge, roll |
+| GET/POST/PATCH | `/api/staff…` | admin | Personal, ordinarie leg, roll |
 | GET | `/api/health`, `/api/client-config` | alla | Drift och klientinställningar (kartserver, versionskrav) |
 
-En korg som har tömningshistorik **arkiveras** i stället för att raderas, så att loggen finns kvar
+I API:t heter ett leg fortfarande `area` (så att äldre appar fungerar). En korg eller yta som har historik **arkiveras** i stället för att raderas, så att loggen finns kvar
 som underlag för utfört arbete.
 
 ---
@@ -202,7 +211,7 @@ Det här behöver du själv ordna:
 - **Säkerhetskopiera** data-volymen och testa att återställningen fungerar.
 - **Personuppgifter:** loggen visar vem som tömde vad och när. Bestäm en gallringstid
   (`purge-log`) och stäm av med arbetsgivaren om GDPR och eventuell MBL-förhandling innan skarp drift.
-- SQLite räcker för ett läge eller en stadsdel. Byt till Postgres via `DATABASE_URL` om många
+- SQLite räcker för ett leg eller en stadsdel. Byt till Postgres via `DATABASE_URL` om många
   ska skriva samtidigt. Migreringarna körs automatiskt vid start.
 
 En komplett checklista finns i [TESTA.md](TESTA.md#10-checklista-före-skarp-drift).

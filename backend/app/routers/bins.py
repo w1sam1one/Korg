@@ -24,13 +24,13 @@ def _get(db: Session, bin_id: int) -> Bin:
 
 def _check_area(db: Session, area_id: int | None) -> None:
     if area_id is not None and db.get(Area, area_id) is None:
-        raise HTTPException(422, "Läget finns inte")
+        raise HTTPException(422, "Leget finns inte")
 
 
 @router.get("", response_model=list[BinOut])
 def list_bins(
-    area_id: int | None = Query(None, description="Filtrera på läge"),
-    unassigned: bool = Query(False, description="Bara korgar utan läge"),
+    area_id: int | None = Query(None, description="Filtrera på leg"),
+    unassigned: bool = Query(False, description="Bara korgar utan leg"),
     include_inactive: bool = False,
     _: Staff = Depends(current_staff),
     db: Session = Depends(get_db),
@@ -66,6 +66,8 @@ def update_bin(bin_id: int, body: BinUpdate, _: Staff = Depends(require_admin), 
     data = body.model_dump(exclude_unset=True)
     if "area_id" in data:
         _check_area(db, data["area_id"])
+        if data["area_id"] != b.area_id:
+            b.sort_order = None  # ny plats i ordningen sätts i det nya leget
     for key, value in data.items():
         if key in {"name", "lat", "lng", "lock_method", "status", "active"} and value is None:
             continue  # dessa fält kan inte nollställas
@@ -86,6 +88,7 @@ def delete_bin(bin_id: int, _: Staff = Depends(require_admin), db: Session = Dep
     if has_log:
         b.active = False
         b.area_id = None
+        b.sort_order = None
         db.commit()
         return {"deleted": False, "archived": True}
     db.delete(b)

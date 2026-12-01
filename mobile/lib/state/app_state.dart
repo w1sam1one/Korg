@@ -48,6 +48,9 @@ class AppState extends ChangeNotifier {
   List<Area> areas = [];
   Area? currentArea;
   List<Bin> bins = [];
+
+  /// Ytuppgifterna i dagens leg (plocka skräp, blåsa till sopmaskin).
+  List<AreaTask> tasks = [];
   RoutePlan? route;
   LatLng? myPosition;
 
@@ -65,6 +68,9 @@ class AppState extends ChangeNotifier {
 
   /// Mina tömningar i denna runda: opId -> {bin_id, at, prev}. Används för "Ångra".
   Map<String, Map<String, dynamic>> _myEmpties = {};
+
+  /// Mina utförda ytuppgifter i denna runda: opId -> {task_id, at, prev}. Används för "Ångra".
+  Map<String, Map<String, dynamic>> _myTasks = {};
   final Set<String> _inFlight = {};
   int _lastSeq = 0;
 
@@ -75,7 +81,7 @@ class AppState extends ChangeNotifier {
   // ================================================================ getters
   bool get loggedIn => staff != null;
 
-  /// Läget väljs en gång per dag (personal kan vikariera i olika lägen olika dagar).
+  /// Leget väljs en gång per dag (personal kan vikariera i olika leg olika dagar).
   /// Frågan ställs vid start och när appen öppnas igen en ny dag – aldrig mitt i ett pass.
   bool get needsArea => currentArea == null || _areaPickRequired;
   bool _areaPickRequired = false;
@@ -102,7 +108,22 @@ class AppState extends ChangeNotifier {
 
   int get doneCount => bins.where(isDone).length;
 
-  /// Korgar i föreslagen ordning: kvarvarande först (ruttordning), tömda sist.
+  /// Plats i admins tömningsordning: korg-id -> 1, 2, 3 … Räknas från sort_order,
+  /// så att numren blir i följd även om en korg i ordningen tagits bort.
+  Map<int, int> get _adminRank {
+    final ordered = bins.where((b) => b.sortOrder != null).toList()
+      ..sort((a, b) {
+        final c = a.sortOrder!.compareTo(b.sortOrder!);
+        return c != 0 ? c : a.id.compareTo(b.id);
+      });
+    return {for (var i = 0; i < ordered.length; i++) ordered[i].id: i + 1};
+  }
+
+  /// Har admin bestämt tömningsordningen i dagens leg?
+  bool get hasAdminOrder => bins.any((b) => b.sortOrder != null);
+
+  /// Korgar i den ordning de ska tömmas: kvarvarande först, tömda sist.
+  /// Ordningen är admins (eller ruttförslaget om optimering är påslagen och använd).
   List<Bin> get orderedBins {
     final idx = <int, int>{};
     final r = route;
@@ -110,6 +131,8 @@ class AppState extends ChangeNotifier {
       for (var i = 0; i < r.order.length; i++) {
         idx[r.order[i]] = i;
       }
+    } else {
+      idx.addAll(_adminRank);
     }
     final pending = bins.where((b) => !isDone(b)).toList()
       ..sort((a, b) {
@@ -123,19 +146,64 @@ class AppState extends ChangeNotifier {
     return [...pending, ...done];
   }
 
-  /// Nummer i ruttförslaget (1, 2, 3 …) eller null.
+  /// Nummer i tömningsordningen (1, 2, 3 …) eller null om korgen saknar plats.
   int? routeNumber(Bin b) {
-    final i = route?.order.indexOf(b.id) ?? -1;
+    final r = route;
+    if (r == null) return _adminRank[b.id];
+    final i = r.order.indexOf(b.id);
     return i >= 0 ? i + 1 : null;
   }
 
-  /// Nästa korg att tömma enligt rutten.
+  /// Nästa korg att tömma enligt ordningen.
   Bin? get nextBin {
-    if (route == null) return null;
     for (final b in orderedBins) {
       if (!isDone(b) && routeNumber(b) != null) return b;
     }
     return null;
+  }
+
+  // ---------------------------------------------------------------- ytuppgifter
+  bool isTaskDone(AreaTask t) => t.lastDoneAt != null && !t.lastDoneAt!.isBefore(roundStart);
+
+  int get taskDoneCount => tasks.where(isTaskDone).length;
+
+  /// Ytuppgifter: kvarvarande först (admins plats, sedan namn), klara sist.
+  List<AreaTask> get orderedTasks {
+    int cmp(AreaTask a, AreaTask b) {
+      final sa = a.sortOrder, sb = b.sortOrder;
+      if (sa != null && sb != null && sa != sb) return sa.compareTo(sb);
+      if (sa != null && sb == null) return -1;
+      if (sa == null && sb != null) return 1;
+      return a.name.compareTo(b.name);
+    }
+
+    final pending = tasks.where((t) => !isTaskDone(t)).toList()..sort(cmp);
+    final done = tasks.where(isTaskDone).toList()..sort((a, b) => b.lastDoneAt!.compareTo(a.lastDoneAt!));
+    return [...pending, ...done];
+  }
+
+  AreaTask? taskById(int? id) {
+    for (final t in tasks) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// Kan personalen ångra att den senast gjorde klart ytan?
+  String? undoableTaskOpFor(AreaTask t) {
+    final me = staff;
+    if (me == null || !isTaskDone(t) || t.lastDoneBy != me.id) return null;
+    String? best;
+    DateTime? bestAt;
+    _myTasks.forEach((opId, e) {
+      if (e['task_id'] != t.id) return;
+      final at = DateTime.parse(e['at'] as String);
+      if (bestAt == null || at.isAfter(bestAt!)) {
+        best = opId;
+        bestAt = at;
+      }
+    });
+    return best;
   }
 
   Bin? binById(int? id) {
@@ -187,6 +255,10 @@ class AppState extends ChangeNotifier {
     if (me is Map) {
       _myEmpties = me.map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>()));
     }
+    final mt = store.getJson('my_tasks');
+    if (mt is Map) {
+      _myTasks = mt.map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>()));
+    }
     _startTimer();
     unawaited(refreshAreas());
     unawaited(syncNow());
@@ -220,8 +292,10 @@ class AppState extends ChangeNotifier {
     if (previousId != null && previousId != r.staff.id) {
       currentArea = null;
       bins = [];
+      tasks = [];
       route = null;
       _myEmpties = {};
+      _myTasks = {};
     }
     staff = r.staff;
     authExpired = false;
@@ -241,18 +315,20 @@ class AppState extends ChangeNotifier {
     currentArea = null;
     areas = [];
     bins = [];
+    tasks = [];
     route = null;
     myPosition = null;
     authExpired = false;
     lastError = null;
     _manualRoundStart = null;
     _myEmpties = {};
+    _myTasks = {};
     api.token = null;
     await store.clearSession();
     notifyListeners();
   }
 
-  // ================================================================ lägen och korgar
+  // ================================================================ leg, korgar och ytuppgifter
   List<Area> _readCachedAreas() {
     final j = store.getJson('areas');
     if (j is! List) return [];
@@ -262,13 +338,31 @@ class AppState extends ChangeNotifier {
   void _loadAreaCache(int areaId) {
     final b = store.getJson('bins_$areaId');
     bins = b is List ? b.map((e) => Bin.fromJson((e as Map).cast<String, dynamic>())).toList() : [];
-    final r = store.getJson('route_$areaId');
+    final t = store.getJson('tasks_$areaId');
+    tasks = t is List ? t.map((e) => AreaTask.fromJson((e as Map).cast<String, dynamic>())).toList() : [];
+    // Ett sparat ruttförslag används bara om optimeringen är påslagen. Annars gäller admins ordning.
+    final r = AppConfig.routeOptimizationEnabled ? store.getJson('route_$areaId') : null;
     route = r is Map ? RoutePlan.fromJson(r.cast<String, dynamic>()) : null;
   }
 
   Future<void> _saveBins() async {
     final a = currentArea;
     if (a != null) await store.setJson('bins_${a.id}', bins.map((b) => b.toJson()).toList());
+  }
+
+  Future<void> _saveTasks() async {
+    final a = currentArea;
+    if (a != null) await store.setJson('tasks_${a.id}', tasks.map((t) => t.toJson()).toList());
+  }
+
+  /// Hämtar ytuppgifterna. En server före API 1.2 saknar dem (404): då finns inga.
+  Future<List<AreaTask>> _fetchTasks(int areaId) async {
+    try {
+      return await api.areaTasks(areaId);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return const [];
+      rethrow;
+    }
   }
 
   Future<void> refreshAreas() async {
@@ -305,8 +399,9 @@ class AppState extends ChangeNotifier {
     try {
       final ackedBefore = _acked;
       final fresh = await api.areaBins(area.id);
+      final freshTasks = await _fetchTasks(area.id);
       online = true;
-      if (currentArea?.id != area.id) return; // bytte läge under tiden
+      if (currentArea?.id != area.id) return; // bytte leg under tiden
       // Har en händelse kvitterats medan vi väntade kan svaret vara äldre än den.
       // Händelsen ligger då inte längre i kön och skulle "försvinna" ur listan
       // (en tömd korg ser otömd ut). Hämta om i stället för att visa det gamla svaret.
@@ -315,7 +410,9 @@ class AppState extends ChangeNotifier {
         return;
       }
       bins = _applyPending(fresh);
-      // Ta bort korgar ur rutten som inte längre hör till läget.
+      tasks = _applyPendingTasks(freshTasks);
+      await _saveTasks();
+      // Ta bort korgar ur rutten som inte längre hör till leget.
       final r = route;
       if (r != null) {
         final ids = bins.map((b) => b.id).toSet();
@@ -357,6 +454,39 @@ class AppState extends ChangeNotifier {
       }
     }
     return server.map((b) => byId[b.id]!).toList();
+  }
+
+  /// Samma sak för ytuppgifterna.
+  List<AreaTask> _applyPendingTasks(List<AreaTask> server) {
+    final me = staff;
+    if (me == null) return server;
+    final byId = {for (final t in server) t.id: t};
+    for (final op in store.pendingOps()) {
+      if (op.staffId != me.id) continue;
+      final t = byId[op.taskId];
+      if (t == null) continue;
+      switch (op.type) {
+        case 'task_done':
+          byId[t.id] = _applyTaskDone(t, op.at);
+        case 'undo_task_done':
+          final prev = op.prevTask;
+          if (prev != null) {
+            final p = AreaTask.fromJson(prev);
+            byId[t.id] = t.withDone(p.lastDoneAt, p.lastDoneBy, p.lastDoneByName);
+          }
+      }
+    }
+    return server.map((t) => byId[t.id]!).toList();
+  }
+
+  AreaTask _applyTaskDone(AreaTask t, DateTime at) {
+    final me = staff!;
+    if (t.lastDoneAt == null || !at.isBefore(t.lastDoneAt!)) return t.withDone(at, me.id, me.name);
+    return t;
+  }
+
+  void _replaceTask(AreaTask nt) {
+    tasks = [for (final t in tasks) t.id == nt.id ? nt : t];
   }
 
   Bin _applyEmpty(Bin b, DateTime at) {
@@ -417,10 +547,7 @@ class AppState extends ChangeNotifier {
     final prevJson = (queued?.prevBin ?? info?['prev']) as Map<String, dynamic>?;
     final binId = queued?.binId ?? info?['bin_id'] as int?;
 
-    // Tömningen kan ha nått servern om den är kvitterad (borta ur kön), på väg just
-    // nu, eller om appen någon gång försökt skicka den – även om svaret aldrig kom.
-    final mayHaveReachedServer = queued == null || queued.sent || _inFlight.contains(opId);
-    if (!mayHaveReachedServer) {
+    if (!_mayHaveReachedServer(opId, queued)) {
       // Aldrig skickad – stryk den bara ur kön. _sendChunk hoppar över den.
       await store.removeOp(opId);
     } else {
@@ -450,6 +577,76 @@ class AppState extends ChangeNotifier {
     unawaited(syncNow(refresh: false));
   }
 
+  /// En händelse kan ha nått servern om den är kvitterad (borta ur kön), på väg just
+  /// nu, eller om appen någon gång försökt skicka den – även om svaret aldrig kom.
+  bool _mayHaveReachedServer(String opId, PendingOp? queued) =>
+      queued == null || queued.sent || _inFlight.contains(opId);
+
+  /// Markerar en ytuppgift som klar. Returnerar händelsens id (för "Ångra").
+  /// Fungerar som [markEmptied]: köas offline och skickas när det finns täckning.
+  Future<String> markTaskDone(AreaTask t) async {
+    final me = staff!;
+    final now = _now().toUtc();
+    final op = PendingOp(
+      id: _uuid.v4(),
+      type: 'task_done',
+      staffId: me.id,
+      taskId: t.id,
+      at: now,
+      createdAt: now,
+      prevTask: t.toJson(),
+    );
+    await _enqueue(op);
+    _replaceTask(_applyTaskDone(t, now));
+    _myTasks[op.id] = {'task_id': t.id, 'at': now.toIso8601String(), 'prev': t.toJson()};
+    await _saveMyTasks();
+    await _saveTasks();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+    return op.id;
+  }
+
+  /// Ångrar en utförd ytuppgift. Samma regler som [undoEmptied]: en händelse som
+  /// kan ha nått servern stryks aldrig lokalt, i stället köas undo_task_done efter den.
+  Future<void> undoTaskDone(String opId) async {
+    final me = staff;
+    if (me == null) return;
+    final info = _myTasks.remove(opId);
+    final queued = store.getOp(opId);
+    final prevJson = (queued?.prevTask ?? info?['prev']) as Map<String, dynamic>?;
+    final taskId = queued?.taskId ?? info?['task_id'] as int?;
+    if (!_mayHaveReachedServer(opId, queued)) {
+      await store.removeOp(opId);
+    } else {
+      final now = _now().toUtc();
+      await _enqueue(PendingOp(
+        id: _uuid.v4(),
+        type: 'undo_task_done',
+        staffId: me.id,
+        taskId: taskId,
+        targetId: opId,
+        at: now,
+        createdAt: now,
+        prevTask: prevJson,
+      ));
+    }
+    final t = taskById(taskId);
+    if (t != null && prevJson != null) {
+      final p = AreaTask.fromJson(prevJson);
+      _replaceTask(t.withDone(p.lastDoneAt, p.lastDoneBy, p.lastDoneByName));
+    }
+    await _saveMyTasks();
+    await _saveTasks();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+  }
+
+  Future<void> _saveMyTasks() async {
+    final start = roundStart;
+    _myTasks.removeWhere((_, e) => DateTime.parse(e['at'] as String).isBefore(start));
+    await store.setJson('my_tasks', _myTasks);
+  }
+
   Future<void> reportStatus(Bin b, BinStatus status) async {
     final me = staff!;
     final now = _now().toUtc();
@@ -473,6 +670,8 @@ class AppState extends ChangeNotifier {
     await store.setString('round_start', _manualRoundStart!.toIso8601String());
     _myEmpties = {};
     await _saveMyEmpties();
+    _myTasks = {};
+    await _saveMyTasks();
     route = null;
     final a = currentArea;
     if (a != null) await store.remove('route_${a.id}');

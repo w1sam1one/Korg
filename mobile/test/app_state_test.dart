@@ -84,6 +84,38 @@ class FakeServer {
   /// Håller kvar svaret på korglistan. Svaret visar läget när frågan kom in.
   Completer<void>? binsGate;
 
+  /// Admins tömningsordning: korg-id -> sort_order.
+  Map<int, int> sortOrders = {};
+
+  /// false = servern är äldre än API 1.2 och saknar ytuppgifter (svarar 404).
+  bool tasksEnabled = true;
+
+  /// händelse-id -> {task_id, at, undone}
+  final Map<String, Map<String, dynamic>> taskDones = {};
+
+  int taskCountedFor(int taskId) =>
+      taskDones.values.where((e) => e['task_id'] == taskId && e['undone'] == false).length;
+
+  Map<String, dynamic> _task(int id) {
+    final mine = taskDones.values.where((e) => e['task_id'] == id && e['undone'] == false).toList()
+      ..sort((a, b) => (a['at'] as String).compareTo(b['at'] as String));
+    return {
+      'id': id,
+      'area_id': 1,
+      'kind': id == 10 ? 'blasa' : 'plocka',
+      'name': 'Yta $id',
+      'note': '',
+      'polygon': [
+        [57.70, 11.96],
+        [57.70, 11.97],
+        [57.71, 11.97],
+      ],
+      'sort_order': null,
+      'last_done_at': mine.isEmpty ? null : mine.last['at'],
+      'last_done_by': mine.isEmpty ? null : 2,
+    };
+  }
+
   int countedFor(int binId) => emptyings.values.where((e) => e['bin_id'] == binId && e['undone'] == false).length;
 
   Map<String, dynamic> _bin(int id) {
@@ -96,6 +128,7 @@ class FakeServer {
       'lng': 11.96,
       'area_id': 1,
       'status': 'ok',
+      'sort_order': sortOrders[id],
       'last_emptied_at': mine.isEmpty ? null : mine.last['at'],
       'last_emptied_by': mine.isEmpty ? null : 2,
     };
@@ -123,6 +156,9 @@ class FakeServer {
         body = [_bin(1), _bin(2)];
         final bg = binsGate;
         if (bg != null) await bg.future;
+      case '/api/areas/1/tasks':
+        if (!tasksEnabled) return http.Response('{"detail":"Not Found"}', 404);
+        body = [_task(10), _task(11)];
       case '/api/sync':
         final g = gate;
         if (g != null) await g.future;
@@ -143,6 +179,10 @@ class FakeServer {
             emptyings.putIfAbsent(o['id'] as String, () => {'bin_id': o['bin_id'], 'at': o['at'], 'undone': false});
           } else if (o['type'] == 'undo_empty') {
             emptyings[o['target_id']]?['undone'] = true;
+          } else if (o['type'] == 'task_done') {
+            taskDones.putIfAbsent(o['id'] as String, () => {'task_id': o['task_id'], 'at': o['at'], 'undone': false});
+          } else if (o['type'] == 'undo_task_done') {
+            taskDones[o['target_id']]?['undone'] = true;
           }
           results.add({'id': o['id'], 'ok': true, 'error': null, 'permanent': false});
         }
@@ -405,7 +445,7 @@ void main() {
     });
   });
 
-  test('ny dag kräver att läget väljs igen', () async {
+  test('ny dag kräver att leget väljs igen', () async {
     var clock = DateTime(2026, 6, 1, 15);
     final (state, _, _) = await start(now: () => clock);
     expect(state.needsArea, isFalse);
@@ -422,7 +462,7 @@ void main() {
     expect(state.needsArea, isFalse);
   });
 
-  test('ny dag kräver nytt läge även när appen startas om', () async {
+  test('ny dag kräver nytt leg även när appen startas om', () async {
     var clock = DateTime(2026, 6, 1, 15);
     final (_, server, store) = await start(now: () => clock);
 
@@ -492,5 +532,164 @@ void main() {
     await settle(state);
 
     expect(state.isDone(state.binById(bin.id)!), isTrue);
+  });
+
+  group('admins tömningsordning', () {
+    test('listan och numren följer admins ordning, inte namnen', () async {
+      final (state, server, _) = await start();
+      server.sortOrders = {2: 1, 1: 2};
+      await state.refreshBins();
+
+      expect(state.hasAdminOrder, isTrue);
+      expect(state.orderedBins.map((b) => b.id), [2, 1]);
+      expect(state.routeNumber(state.binById(2)!), 1);
+      expect(state.nextBin?.id, 2);
+
+      await state.markEmptied(state.binById(2)!);
+      await settle(state);
+      expect(state.nextBin?.id, 1, reason: 'tömd korg hamnar sist, nästa i ordningen visas');
+    });
+
+    test('numren blir i följd även om en korg i ordningen tagits bort', () async {
+      final (state, server, _) = await start();
+      server.sortOrders = {1: 3, 2: 7};
+      await state.refreshBins();
+      expect(state.routeNumber(state.binById(1)!), 1);
+      expect(state.routeNumber(state.binById(2)!), 2);
+    });
+
+    test('utan ordning finns ingen nästa korg och listan är i namnordning', () async {
+      final (state, _, _) = await start();
+      expect(state.hasAdminOrder, isFalse);
+      expect(state.nextBin, isNull);
+      expect(state.orderedBins.map((b) => b.name), ['Korg 1', 'Korg 2']);
+    });
+
+    test('ett sparat ruttförslag från en äldre app används inte', () async {
+      final (_, server, store) = await start();
+      store.kv['route_1'] = jsonEncode({
+        'provider': 'local',
+        'order': [2, 1],
+        'distance_m': 100.0,
+        'duration_s': null,
+        'geometry': <List<double>>[],
+        'road_geometry': false,
+        'warnings': <String>[],
+        'created_at': DateTime.utc(2026, 11, 30).toIso8601String(),
+      });
+      final restarted = http.runWithClient(() => AppState(store), () => MockClient(server.handle));
+      addTearDown(restarted.dispose);
+      await restarted.init();
+      await settle(restarted);
+      expect(restarted.route, isNull);
+    });
+  });
+
+  group('ytuppgifter', () {
+    test('ytorna hämtas med korgarna', () async {
+      final (state, _, store) = await start();
+      expect(state.tasks.map((t) => t.id), [10, 11]);
+      expect(state.taskById(10)!.kind, TaskKind.blasa);
+      expect(state.taskById(10)!.polygon, hasLength(3));
+      expect(store.kv.containsKey('tasks_1'), isTrue, reason: 'sparas för offline');
+    });
+
+    test('en äldre server utan ytuppgifter (404) stoppar inte korglistan', () async {
+      final server = FakeServer()..tasksEnabled = false;
+      final store = FakeStore();
+      final state = http.runWithClient(() => AppState(store), () => MockClient(server.handle));
+      addTearDown(state.dispose);
+      await state.login('http://test', 'anna', 'hemligt');
+      await settle(state);
+      await state.selectArea(state.areas.first);
+      await settle(state);
+      expect(state.bins, hasLength(2));
+      expect(state.tasks, isEmpty);
+      expect(state.lastError, isNull);
+    });
+
+    test('klar offline: köas, syns direkt och räknas en gång när täckningen kommer', () async {
+      final (state, server, store) = await start();
+      final task = state.taskById(11)!;
+
+      server.mode = 'offline';
+      await state.markTaskDone(task);
+      await settle(state);
+      expect(store.queue, hasLength(1));
+      expect(state.isTaskDone(state.taskById(11)!), isTrue);
+      expect(state.taskDoneCount, 1);
+
+      server.mode = 'normal';
+      await state.syncNow();
+      await state.syncNow();
+      expect(store.queue, isEmpty);
+      expect(server.taskCountedFor(11), 1);
+      expect(state.isTaskDone(state.taskById(11)!), isTrue);
+      expect(state.orderedTasks.last.id, 11, reason: 'klara ytor hamnar sist');
+    });
+
+    test('ångra efter ett förlorat svar når servern', () async {
+      final (state, server, store) = await start();
+      final task = state.taskById(10)!;
+
+      server.mode = 'lostResponse';
+      final opId = await state.markTaskDone(task);
+      await settle(state);
+      expect(server.taskCountedFor(10), 1);
+      expect(state.undoableTaskOpFor(state.taskById(10)!), opId);
+
+      server.mode = 'normal';
+      await state.undoTaskDone(opId);
+      await settle(state);
+      await state.syncNow();
+      expect(store.queue, isEmpty);
+      expect(server.taskCountedFor(10), 0, reason: 'servern fick undo_task_done');
+      expect(state.isTaskDone(state.taskById(10)!), isFalse);
+    });
+
+    test('ångra innan appen hunnit skicka: ingenting når servern', () async {
+      final (state, server, store) = await start();
+
+      // En synk pågår redan (väntar vid grinden), så uppgiften skickas inte direkt.
+      await state.reportStatus(state.bins.last, BinStatus.full);
+      server.gate = Completer<void>();
+      final sync = state.syncNow();
+      await pump();
+      final opId = await state.markTaskDone(state.taskById(10)!);
+      expect(store.getOp(opId)!.sent, isFalse);
+      await state.undoTaskDone(opId);
+      server.gate!.complete();
+      server.gate = null;
+      await sync;
+      await settle(state);
+      await state.syncNow();
+
+      expect(store.queue, isEmpty);
+      expect(server.taskDones, isEmpty);
+      expect(state.isTaskDone(state.taskById(10)!), isFalse);
+    });
+
+    test('köade ytuppgifter ligger kvar ovanpå serverns lista', () async {
+      final (state, server, store) = await start();
+      server.gate = Completer<void>();
+      await state.markTaskDone(state.taskById(10)!);
+      await state.refreshBins(); // servern känner inte till uppgiften än
+      expect(store.queue, hasLength(1));
+      expect(state.isTaskDone(state.taskById(10)!), isTrue);
+      server.gate!.complete();
+      server.gate = null;
+      await settle(state);
+    });
+
+    test('ny runda visar ytorna som inte klara igen', () async {
+      var clock = DateTime(2026, 6, 1, 8);
+      final (state, _, _) = await start(now: () => clock);
+      await state.markTaskDone(state.taskById(10)!);
+      await settle(state);
+      clock = DateTime(2026, 6, 1, 13);
+      await state.startNewRound();
+      expect(state.isTaskDone(state.taskById(10)!), isFalse);
+      expect(state.undoableTaskOpFor(state.taskById(10)!), isNull);
+    });
   });
 }

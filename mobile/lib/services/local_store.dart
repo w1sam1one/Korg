@@ -6,7 +6,7 @@ import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import '../models/models.dart';
 
 /// Lokal lagring:
-///  - Hive-boxen "kv":    cache för dagens läge, korgar, rutt och inställningar (JSON-strängar)
+///  - Hive-boxen "kv":    cache för dagens leg, korgar, rutt och inställningar (JSON-strängar)
 ///  - Hive-boxen "queue": händelser som väntar på att skickas (överlever omstart av appen)
 ///  - Säker lagring:      inloggningstoken (Keychain / Android Keystore)
 class LocalStore {
