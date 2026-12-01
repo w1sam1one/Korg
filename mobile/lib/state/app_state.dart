@@ -74,6 +74,10 @@ class AppState extends ChangeNotifier {
   final Set<String> _inFlight = {};
   int _lastSeq = 0;
 
+  /// Bad någon om en synk medan en annan pågick? Se [syncNow].
+  bool _syncAgain = false;
+  bool _syncAgainRefresh = false;
+
   /// Räknar händelser som lämnat kön. Se [refreshBins].
   int _acked = 0;
   Timer? _timer;
@@ -154,10 +158,13 @@ class AppState extends ChangeNotifier {
     return i >= 0 ? i + 1 : null;
   }
 
-  /// Nästa korg att tömma enligt ordningen.
+  /// Nästa korg att tömma enligt ordningen. Korgar som saknar plats i ordningen
+  /// (t.ex. en ny korg som admin inte hunnit ordna) kommer sist, i namnordning.
+  /// Finns ingen ordning alls visas ingen nästa korg.
   Bin? get nextBin {
+    if (route == null && !hasAdminOrder) return null;
     for (final b in orderedBins) {
-      if (!isDone(b) && routeNumber(b) != null) return b;
+      if (!isDone(b)) return b;
     }
     return null;
   }
@@ -290,12 +297,20 @@ class AppState extends ChangeNotifier {
     }
     await store.setJson('staff', r.staff.toJson());
     if (previousId != null && previousId != r.staff.id) {
+      // En annan person loggar in utan att den förra loggat ut (inloggningen hade gått ut).
+      // Rensa även det som sparats i telefonen, annars får den nya personen den förras
+      // leg och runda när appen startas om. Kön rörs inte: den är märkt per person.
       currentArea = null;
       bins = [];
       tasks = [];
       route = null;
       _myEmpties = {};
       _myTasks = {};
+      _manualRoundStart = null;
+      _areaPickRequired = false;
+      for (final k in ['current_area', 'area_date', 'my_empties', 'my_tasks', 'round_start']) {
+        await store.remove(k);
+      }
     }
     staff = r.staff;
     authExpired = false;
@@ -449,7 +464,13 @@ class AppState extends ChangeNotifier {
           final prev = op.prevBin;
           if (prev != null) {
             final p = Bin.fromJson(prev);
-            byId[b.id] = b.withEmptied(p.lastEmptiedAt, p.lastEmptiedBy, p.lastEmptiedByName);
+            var nb = b.withEmptied(p.lastEmptiedAt, p.lastEmptiedBy, p.lastEmptiedByName);
+            // Tömningen satte fyllnadsgraden till OK. Ställ tillbaka den som gällde före,
+            // som servern gör när den tar emot ångrat.
+            if (nb.status == BinStatus.ok && p.status != BinStatus.ok) {
+              nb = nb.withStatus(p.status, p.statusUpdatedAt);
+            }
+            byId[b.id] = nb;
           }
       }
     }
@@ -688,8 +709,20 @@ class AppState extends ChangeNotifier {
   // ================================================================ synk
   Future<void> syncNow({bool refresh = true}) async {
     final me = staff;
-    if (me == null || syncing) return;
+    if (me == null) return;
+    if (syncing) {
+      // En synk pågår redan. Kom ihåg att köra en till direkt efteråt, så att det
+      // som köats under tiden inte får vänta till nästa tidsstyrda synk.
+      _syncAgain = true;
+      _syncAgainRefresh = _syncAgainRefresh || refresh;
+      return;
+    }
     syncing = true;
+    _syncAgain = false;
+    final refreshAfter = _syncAgainRefresh;
+    _syncAgainRefresh = false;
+    refresh = refresh || refreshAfter;
+    var failed = false;
     notifyListeners();
     try {
       final ops = store.pendingOps().where((o) => o.staffId == me.id).toList();
@@ -701,10 +734,15 @@ class AppState extends ChangeNotifier {
       lastSyncAt = _now();
       if (refresh) await refreshBins();
     } on ApiException catch (e) {
+      failed = true;
       _handleError(e);
     } finally {
       syncing = false;
       notifyListeners();
+    }
+    // Bara efter en lyckad synk: utan täckning väntar vi på nästa tidsstyrda försök.
+    if (_syncAgain && !failed && staff != null) {
+      await syncNow(refresh: false);
     }
   }
 

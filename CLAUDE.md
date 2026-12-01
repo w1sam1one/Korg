@@ -27,6 +27,15 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 
 ## Status – vad som är verifierat och inte (senast 2026-12-01)
 
+- **Version 1.3.1 (2026-12-01): papperskorgsikon och logikrättningar.** Korgar visas som en papperskorg i
+  statusfärgen (appen: `BinPin`/`kBinIcon`, admin-webben: `BIN_SVG`), med numret i en bricka i hörnet.
+  "Plocka skräp" har en kvast. Rättat, med ett test per fel: ångra ställer tillbaka fyllnadsgraden
+  (`emptyings.prev_status`, migrering 0003), admin som sparar en korg utan att ändra status skriver inte över
+  en offline-rapport, en synk som begärs under pågående synk körs direkt efteråt, en annan person som loggar
+  in utan utloggning får inte den förras leg, och korgar utan plats i admins ordning blir "NÄSTA" sist.
+  Backend **62 tester**, appen **41 tester** (Flutter 3.50.1). Admin-webbens ikoner är provade i Chromium
+  (inga CSP-fel). Appens ikon är bara sedd i en testrendering, inte i emulator eller på telefon.
+
 - **Version 1.3.0 (2026-12-01): leg, admins ordning och ytor att städa.** Wisam bestämde: "läge" heter
   "leg" i all text (API:t heter fortfarande `area`), admins tömningsordning gäller alltid, och
   "Optimera rutt" ska vara borta ur appen "för nu" (`AppConfig.routeOptimizationEnabled = false`,
