@@ -76,7 +76,7 @@ jobs:
         run: |
           build() { flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000; }
           build || { echo "Bygget misslyckades, provar en gång till"; sleep 20; build; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: korgrundan-debug-apk
           path: mobile/build/app/outputs/flutter-apk/app-debug.apk
