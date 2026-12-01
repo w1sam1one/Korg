@@ -12,7 +12,7 @@ Telefonen och datorn ska vara på samma nät. `192.168.1.50` nedan = datorns IP.
 - [ ] `flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000` bygger utan fel
       (första riktiga Gradle-bygget, skriv upp felmeddelandet om det stannar)
 - [ ] Appen startar i emulatorn och visar inloggningen
-- [ ] Hela tabellen i TESTA.md avsnitt 5 (logga in, välj läge, optimera rutt, TÖMD, ÅNGRA, Lista,
+- [ ] Hela tabellen i TESTA.md avsnitt 5 (logga in, välj leg, admins ordning, ytor, TÖMD, KLAR, ÅNGRA, Lista,
       FULL syns i admin, menyn, största textstorlek, TalkBack)
 - [ ] Bygg för riktig telefon: `flutter build apk --debug --dart-define=API_URL=http://192.168.1.50:8000`
       och installera `build/app/outputs/flutter-apk/app-debug.apk`
@@ -32,9 +32,9 @@ Telefonen och datorn ska vara på samma nät. `192.168.1.50` nedan = datorns IP.
 
 ## C. Offline med flygplansläge (TESTA.md avsnitt 6, det viktigaste testet)
 
-- [ ] Välj läge och tryck OPTIMERA RUTT med täckning
+- [ ] Välj leg med täckning
 - [ ] Slå på flygplansläge
-- [ ] Töm tre korgar, rapportera en som FULL, ångra en tömning: gul remsa "Offline" och en siffra på molnikonen
+- [ ] Töm tre korgar, rapportera en som FULL, ångra en tömning, markera en yta som KLAR: gul remsa "Offline" och en siffra på molnikonen
 - [ ] Stäng appen helt och öppna igen: allt är kvar, siffran också
 - [ ] Slå av flygplansläge: siffran försvinner inom 30 s
 - [ ] Admin → Tömningslogg: två tömningar med tiden du tryckte, den ångrade syns inte
@@ -49,7 +49,7 @@ Nya fall efter rättningarna av synken (F1–F3):
 - [ ] **Klockan ställs om:** i flygplansläge, töm en korg, ställ telefonens klocka en timme bakåt,
       ångra, slå av flygplansläge. Korgen ska vara otömd och inte räknas. Ställ tillbaka klockan.
 - [ ] **Utgången inloggning:** byt lösenord i admin medan appen är öppen, töm en korg, logga in igen: korgen synkas
-- [ ] **Två telefoner i samma läge:** töm på den ena, den andra visar det inom 30 s
+- [ ] **Två telefoner i samma leg:** töm på den ena, den andra visar det inom 30 s
 - [ ] **Utloggning med osynkade tömningar:** appen varnar, och kön skickas när samma person loggar in igen
 
 ## D. Låst serveradress (säkerhet)
@@ -60,11 +60,11 @@ Nya fall efter rättningarna av synken (F1–F3):
 
 ## E. Fälttest med handskar (TESTA.md avsnitt 9)
 
-- [ ] Riktiga korgpositioner inlagda i läget som testas (demopositionerna är ungefärliga)
-- [ ] En kollega som inte känner till läget tömmer alla korgar utan hjälp
+- [ ] Riktiga korgpositioner inlagda i leget som testas (demopositionerna är ungefärliga)
+- [ ] En kollega som inte känner till leget tömmer alla korgar utan hjälp
 - [ ] Med arbetshandskar: går TÖMD, ÅNGRA och FULL att träffa utan feltryck?
 - [ ] I direkt solljus: går karta, nummer och status att läsa?
 - [ ] I regn med blöt skärm, och med en hand
-- [ ] I mörker med mörkt läge
-- [ ] Anteckna: tid till första korg, tid för hela läget, antal ÅNGRA, var kollegan tvekade
+- [ ] I mörker med mörkt tema
+- [ ] Anteckna: tid till första korg, tid för hela leget, antal ÅNGRA, var kollegan tvekade
 - [ ] Batteri efter ett helt pass, och att appen klarar sträckor utan täckning (tunnel, källare)

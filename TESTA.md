@@ -74,11 +74,15 @@ Gå igenom listan och bocka av:
 - [ ] Logga in som `anna` → nekas ("saknar admin-behörighet"). Logga in som `admin` → fungerar.
 - [ ] **+ Ny korg** → klicka i kartan → spara. Korgen syns i listan och på kartan.
 - [ ] Välj en korg och **dra den** på kartan → koordinaterna ändras → Spara.
-- [ ] Byt läge på en korg → filtret på det gamla läget visar en korg mindre.
+- [ ] Byt leg på en korg → filtret på det gamla leget visar en korg mindre.
 - [ ] Ta bort en ny korg → raderas. Ta bort en korg som har tömts → *arkiveras* (historiken finns kvar).
-- [ ] Lägen: skapa, byt namn, ta bort (korgarna blir "utan läge").
-- [ ] Personal: skapa en person med ordinarie läge. Byt lösenord på `anna` → hennes app loggas ut.
-- [ ] Tömningslogg: filtrera på läge/person/datum → **Exportera CSV** → öppna i LibreOffice/Excel.
+- [ ] Leg: skapa, byt namn, ta bort (korgarna blir "utan leg").
+- [ ] **Ordning och ytor** → välj Centrum Nord → flytta korgar med ▲ ▼ → **Spara ordning**. Numren på
+      kartan följer. Fliken **Leg** visar "Ordning satt: Ja".
+- [ ] **+ Ny yta** → välj *Blås skräp till sopmaskin* → skriv namn → klicka 4 hörn i kartan → Spara.
+      Ytan syns med streckad kant. Dra ett hörn och spara igen. Ta bort en yta utan historik → raderas.
+- [ ] Personal: skapa en person med ordinarie leg. Byt lösenord på `anna` → hennes app loggas ut.
+- [ ] Logg: filtrera på leg/person/datum → **Exportera CSV** → öppna i LibreOffice/Excel.
       Å, ä och ö ska visas rätt.
 - [ ] Gör fönstret smalt (mobilbredd) → sidan ska fortfarande gå att använda.
 
@@ -100,15 +104,17 @@ Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Br
 
 | Gör | Förväntat |
 |---|---|
-| Logga in som `anna` | "Välj läge för idag", **Centrum Nord** överst |
+| Logga in som `anna` | "Välj leg för idag", **Centrum Nord** överst |
 | Välj **Centrum Syd** (vikariat) | Bara Centrum Syds korgar på kartan |
-| **OPTIMERA RUTT** | Nummer på korgarna, en linje och kortet **NÄSTA** längst ner |
-| Neka platsåtkomst och optimera igen | Rutten räknas ändå, och ett meddelande förklarar att positionen saknas |
+| Admin sparar en ordning för leget (avsnitt 4) och appen dras nedåt i listan | Nummer på korgarna i admins ordning och kortet **NÄSTA** längst ner. Ingen knapp *Optimera rutt* |
+| Leg utan ordning | Korgarna i namnordning, kortet säger "Tryck på en korg för att tömma den" |
+| Ytorna på kartan | Fyrkantig symbol mitt i ytan, heldragen kant = plocka, streckad = blås |
 | **TÖMD** på NÄSTA-kortet | Korgen blir grå med bock, och **ÅNGRA** visas i 6 s |
 | Tryck **ÅNGRA** | Korgen blir otömd igen |
-| Fliken **Lista** | Ruttordning, tömda korgar sist, stora bock-knappar |
+| Fliken **Lista** | Admins ordning, tömda korgar sist, stora bock-knappar. Under dem **Ytor att städa** |
+| **KLAR** på en yta → **ÅNGRA** | Ytan blir grå med bock, sedan inte klar igen. Admin → Logg visar bara den som inte ångrats |
 | Tryck på en korg → **FULL** | I admin-webben blir korgen röd |
-| Meny → Byt läge / Starta ny runda / Min historik / Mörkt läge | Fungerar och går tillbaka rätt |
+| Meny → Byt leg / Starta ny runda / Min historik / Mörkt tema | Fungerar och går tillbaka rätt |
 | Telefonens textstorlek på max | Inget text- eller knappfel i layouten |
 | Slå på TalkBack | Markörerna läses upp ("Nästa, nummer 1, Brunnsparken, full") |
 
@@ -120,9 +126,9 @@ flutter run --dart-define=API_URL=http://192.168.1.50:8000     # din dators IP
 
 **Offline-testet (det viktigaste testet av appen):**
 
-1. Välj läge och tryck **OPTIMERA RUTT** medan du har täckning.
+1. Välj leg medan du har täckning.
 2. Slå på **flygplansläge**.
-3. Töm tre korgar, rapportera en som **FULL** och ångra en tömning.
+3. Töm tre korgar, rapportera en som **FULL**, ångra en tömning och markera en yta som **KLAR**.
    → Gul remsa "Offline", och molnikonen visar en siffra (köade händelser).
 4. **Stäng appen helt** (svep bort den) och öppna den igen → allt är kvar, siffran också.
 5. Slå av flygplansläge → inom 30 s försvinner siffran.
@@ -133,7 +139,7 @@ flutter run --dart-define=API_URL=http://192.168.1.50:8000     # din dators IP
 
 - **Utgången inloggning:** byt lösenord på personen i admin medan appen är öppen → röd remsa
   "Inloggningen har gått ut". Töm en korg (den köas) → logga in igen → korgen synkas.
-- **Två telefoner i samma läge** (extrapersonal): töm på den ena. Den andra visar det inom 30 s.
+- **Två telefoner i samma leg** (extrapersonal): töm på den ena. Den andra visar det inom 30 s.
 - **Utloggning med osynkade tömningar:** appen varnar. Logga in igen som samma person → kön skickas.
 
 ## 7. Riktig OSRM på Proxmox
@@ -205,18 +211,18 @@ Kontrollera att inloggningsskärmen **inte** har någon "Serverinställning".
 ## 9. Fälttest med en kollega (användbarhet)
 
 Det här testet säger mest om appen fungerar på riktigt. Ta en kollega som **inte känner till**
-läget, och se till att korgarnas positioner är riktiga först (demopositionerna är ungefärliga).
+leget, och se till att korgarnas positioner är riktiga först (demopositionerna är ungefärliga).
 
 **Uppgift att ge kollegan:** "Du vikarierar i Haga/Linné idag. Töm alla korgar." Hjälp inte till.
 Observera och anteckna:
 
-- Tid till första tömda korg, och tid för hela läget.
+- Tid till första tömda korg, och tid för hela leget.
 - Hittade de varje korg? Var stod de och letade?
 - Antal feltryck (hur ofta ÅNGRA användes).
 - Frågor de ställde, ställen där de tvekade.
 
 Testa under verkliga förhållanden: **med arbetshandskar**, i **direkt solljus**, i **regn** (blöt
-skärm), med **en hand** och tidig morgon i **mörker** (mörkt läge).
+skärm), med **en hand** och tidig morgon i **mörker** (mörkt tema).
 
 Fråga efteråt: *Vad var svårast? Vad saknades? Skulle du vilja använda den här appen?*
 Gör en lista av svaren och prioritera.

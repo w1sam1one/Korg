@@ -38,7 +38,7 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
 
 | Del | Fil | Ansvar |
 |---|---|---|
-| Backend | `app/models.py` | Datamodell (Korg, Läge, Personal, Tömning) |
+| Backend | `app/models.py` | Datamodell (Korg, Leg, Personal, Tömning, Ytuppgift, Utförd yta) |
 | | `app/schemas.py` | Vad API:t tar emot och skickar (validering) |
 | | `app/services.py` | Affärslogik för tömning, ångra och status, gemensam för synk och REST |
 | | `app/routing.py` | Ruttoptimering (OSRM, Google, lokal reserv) |
@@ -46,10 +46,24 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
 | | `app/main.py` | Start, säkerhetsheaders, versionskrav |
 | | `migrations/` | Alembic-migreringar (databasens historik) |
 | Admin | `admin/admin.js` | Allt i admin-vyn, ren JS utan byggsteg |
-| App | `lib/state/app_state.dart` | All logik: synk, kö, rutt, ångra |
+| App | `lib/state/app_state.dart` | All logik: synk, kö, ordning, ytor, ångra |
 | | `lib/services/api_client.dart` | HTTP, felmeddelanden, versionshuvud |
 | | `lib/services/local_store.dart` | Hive-cache, offline-kö, säker lagring av token |
 | | `lib/widgets/`, `lib/screens/` | Gränssnitt (inga API-anrop direkt härifrån) |
+
+## Ordning och ytor (sedan 1.3.0)
+
+- **Leg** är det personalen kallar arbetsområdet (hette "läge" förut). I koden och API:t heter det
+  fortfarande `area`, så att äldre appar fungerar. Byt inte namn i API:t.
+- **Tömningsordning:** `bins.sort_order` per korg, satt av admin med `PUT /api/areas/{id}/order`.
+  En korg som flyttas till ett annat leg eller arkiveras tappar sin plats. Appen räknar om numren
+  i följd (`AppState._adminRank`), så en borttagen korg lämnar inget hål.
+- **Optimera rutt** är avstängd i appen (`AppConfig.routeOptimizationEnabled = false`). Serverns
+  `/api/route/optimize` och appens kod finns kvar. Slå på flaggan för att få tillbaka knappen;
+  bestäm då hur den ska samspela med admins ordning.
+- **Ytuppgifter:** `area_tasks` (typ `plocka`/`blasa`, namn, instruktion, polygon som `[[lat, lng], ...]`)
+  och loggen `task_completions`, som fungerar exakt som `emptyings`: `client_event_id` gör den
+  idempotent, ångra sätter `undone_at`, och en yta med historik arkiveras. `purge-log` gallrar båda.
 
 ## Vanliga ändringar steg för steg
 
