@@ -106,7 +106,8 @@ class BinPin extends StatelessWidget {
   }
 }
 
-/// Statusetikett med text, så att färg aldrig är enda informationen.
+/// Statusetikett med symbol och text, så att färg aldrig är enda informationen.
+/// "OK" är en ram utan fyllning, så att SNART FULL och FULL är det som sticker ut.
 class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.status});
 
@@ -114,11 +115,24 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ok = status == BinStatus.ok;
+    final fill = statusColor(status);
+    final fg = ok ? okOn(Theme.of(context).brightness) : onStatusColor(status);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: statusColor(status), borderRadius: BorderRadius.circular(6)),
-      child: Text(binStatusLabel(status),
-          style: TextStyle(color: onStatusColor(status), fontWeight: FontWeight.w900, fontSize: 15)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: ok ? Colors.transparent : fill,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: ok ? fg : fill, width: 2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(statusIcon(status), size: 18, color: fg),
+          const SizedBox(width: 4),
+          Text(binStatusLabel(status), style: TextStyle(color: fg, fontWeight: FontWeight.w900, fontSize: 15)),
+        ],
+      ),
     );
   }
 }
@@ -214,24 +228,23 @@ class BinSheet extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(bin.name, style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 4),
-                    Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                      StatusChip(status: bin.status),
-                      Text('Lås: ${bin.lockMethod}', style: const TextStyle(fontSize: 16)),
-                    ]),
+                    const SizedBox(height: 6),
+                    StatusChip(status: bin.status),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            bin.lastEmptiedAt == null
+          const SizedBox(height: 14),
+          _InfoLine(
+            icon: Icons.schedule,
+            text: bin.lastEmptiedAt == null
                 ? 'Ingen tömning registrerad'
                 : '${done ? 'Tömd i denna runda' : 'Senast tömd'} ${_dayLabel(bin.lastEmptiedAt!)} ${hhmm(bin.lastEmptiedAt!)}'
                     '${bin.lastEmptiedByName != null ? ' av ${bin.lastEmptiedByName}' : ''}',
-            style: const TextStyle(fontSize: 18),
           ),
+          const SizedBox(height: 6),
+          _InfoLine(icon: Icons.key, text: 'Lås: ${bin.lockMethod}'),
           const SizedBox(height: 20),
           SizedBox(
             height: 80,
@@ -301,28 +314,59 @@ class _StatusButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = statusColor(status);
-    return SizedBox(
-      height: 72,
-      child: selected
-          ? FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: color,
-                foregroundColor: onStatusColor(status),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+    final child = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(statusIcon(status), size: 28),
+        const SizedBox(height: 2),
+        Text(binStatusLabel(status), textAlign: TextAlign.center),
+      ],
+    );
+    return Semantics(
+      selected: selected,
+      child: SizedBox(
+        height: 84,
+        child: selected
+            ? FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: color,
+                  foregroundColor: onStatusColor(status),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                ),
+                onPressed: onTap,
+                child: child,
+              )
+            : OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: color, width: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                onPressed: onTap,
+                child: child,
               ),
-              onPressed: onTap,
-              child: Text(binStatusLabel(status), textAlign: TextAlign.center),
-            )
-          : OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: color, width: 3),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-              onPressed: onTap,
-              child: Text(binStatusLabel(status), textAlign: TextAlign.center),
-            ),
+      ),
+    );
+  }
+}
+
+/// En rad med symbol och text i detaljvyn.
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 24),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 18))),
+      ],
     );
   }
 }

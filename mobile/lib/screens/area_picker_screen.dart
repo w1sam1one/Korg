@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../state/app_scope.dart';
+import '../widgets/common.dart';
 
 /// Val av leg för dagen. Standard är personalens eget leg, men vid vikariat
 /// eller som extrapersonal kan vilket leg som helst väljas.
@@ -73,11 +74,12 @@ class _AreaPickerScreenState extends State<AreaPickerScreen> {
                   style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 16),
               if (mine != null) ...[
-                Text('Ditt ordinarie leg', style: t.titleMedium),
+                Text('Ditt ordinarie leg', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 _AreaButton(area: mine, primary: true, current: s.currentArea?.id == mine.id, onTap: () => _pick(mine)),
                 const SizedBox(height: 28),
-                Text('Vikariat eller extrapersonal – välj annat leg', style: t.titleMedium),
+                Text('Vikariat eller extrapersonal – välj annat leg',
+                    style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               ] else
                 Text('Välj leg', style: t.titleMedium),
               const SizedBox(height: 8),
@@ -112,16 +114,33 @@ class _AreaButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = primary ? cs.onPrimary : cs.onSurface;
     final child = Row(
       children: [
+        Icon(primary ? Icons.home_work : Icons.map_outlined, size: 34),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(area.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              if (area.binCount > 0)
-                Text('${area.binCount} korgar${current ? ' · valt nu' : ''}',
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
+              Text(area.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+              if (area.binCount > 0 || current) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (area.binCount > 0)
+                      Text('${area.binCount} korgar',
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                    // Ombytta färger mot knappen, så att brickan syns på både fylld och vit knapp.
+                    if (current)
+                      Tag('VALT NU', icon: Icons.check, background: fg, foreground: primary ? cs.primary : cs.surface),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -129,9 +148,9 @@ class _AreaButton extends StatelessWidget {
       ],
     );
     final style = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(84)),
+      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(88)),
       alignment: Alignment.centerLeft,
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 20, vertical: 12)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 16, vertical: 12)),
     );
     return primary
         ? FilledButton(onPressed: onTap, style: style, child: child)

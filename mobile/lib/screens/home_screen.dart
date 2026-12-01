@@ -5,6 +5,7 @@ import '../state/app_scope.dart';
 import '../widgets/bin_list.dart';
 import '../widgets/bin_map.dart';
 import '../widgets/bin_widgets.dart';
+import '../widgets/common.dart';
 import '../widgets/status_widgets.dart';
 import 'area_picker_screen.dart';
 import 'history_screen.dart';
@@ -120,8 +121,20 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Text(area?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
             Text('${s.doneCount} av ${s.bins.length} tömda',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
           ],
+        ),
+        // Förloppet syns på både kartan och listan.
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(10),
+          child: RoundProgress(
+            done: s.doneCount,
+            total: s.bins.length,
+            height: 10,
+            square: true,
+            color: const Color(0xFF5FD68A),
+            track: Colors.white.withAlpha(70),
+          ),
         ),
         actions: [
           const SyncIndicator(),
@@ -170,13 +183,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-            NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: const [
-                NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
-                NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
-              ],
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 2)),
+              ),
+              child: NavigationBar(
+                selectedIndex: _tab,
+                onDestinationSelected: (i) => setState(() => _tab = i),
+                destinations: const [
+                  NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
+                  NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
+                ],
+              ),
             ),
           ],
         ),

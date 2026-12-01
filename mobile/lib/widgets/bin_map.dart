@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
 import 'bin_widgets.dart';
+import 'common.dart';
 import 'task_widgets.dart';
 
 /// Kartvy som bara visar det valda legets korgar som papperskorgsikoner i statusfärg,
@@ -245,8 +246,8 @@ class _NextCard extends StatelessWidget {
     if (total == 0) {
       content = const Text('Inga korgar i leget', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700));
     } else if (done == total) {
-      content = const Row(children: [
-        Icon(Icons.task_alt, size: 36, color: kOk),
+      content = Row(children: [
+        Icon(Icons.task_alt, size: 36, color: okOn(Theme.of(context).brightness)),
         SizedBox(width: 12),
         Expanded(
             child: Text('Alla korgar i leget är tömda', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
@@ -259,6 +260,9 @@ class _NextCard extends StatelessWidget {
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600));
     } else {
       final b = next!;
+      final me = s.myPosition;
+      // Avståndet är fågelvägen, därför "ca".
+      final away = me == null ? null : const Distance().as(LengthUnit.Meter, me, b.point);
       content = Row(
         children: [
           Expanded(
@@ -266,19 +270,32 @@ class _NextCard extends StatelessWidget {
               onTap: () => showBinSheet(context, b.id),
               child: Row(
                 children: [
-                  BinPin(bin: b, done: false, number: s.routeNumber(b), size: 52),
+                  BinPin(bin: b, done: false, number: s.routeNumber(b), isNext: true, size: 56),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('NÄSTA',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                        Row(
+                          children: [
+                            const Tag('NÄSTA'),
+                            if (away != null) ...[
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text('ca ${formatDistance(away)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
                         Text(b.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, height: 1.15)),
                       ],
                     ),
                   ),
@@ -289,10 +306,16 @@ class _NextCard extends StatelessWidget {
           const SizedBox(width: 8),
           SizedBox(
             height: 72,
-            child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: kOk, foregroundColor: Colors.white),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: kOk,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                textStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+              ),
               onPressed: () => markEmptiedWithUndo(context, b),
-              child: const Text('TÖMD'),
+              icon: const Icon(Icons.check, size: 30),
+              label: const Text('TÖMD'),
             ),
           ),
         ],
@@ -303,7 +326,7 @@ class _NextCard extends StatelessWidget {
       color: cs.surface,
       elevation: 6,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(kRadius + 4),
         side: BorderSide(color: cs.onSurface, width: 2),
       ),
       child: Padding(padding: const EdgeInsets.all(12), child: content),

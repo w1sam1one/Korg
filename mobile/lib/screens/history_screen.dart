@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/api_client.dart';
 import '../state/app_scope.dart';
 import '../widgets/bin_widgets.dart';
+import '../widgets/common.dart';
 
 /// Personalens egna tömningar de senaste 7 dagarna (hämtas från servern).
 class HistoryScreen extends StatefulWidget {
@@ -69,10 +70,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
             if (d != lastDay) {
               lastDay = d;
               final count = rows.where((x) => _day(x.emptiedAt) == d).length;
-              children.add(Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-                child: Text('${d[0].toUpperCase()}${d.substring(1)} · $count korgar',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+              children.add(SectionHeader(
+                title: '${d[0].toUpperCase()}${d.substring(1)}',
+                trailing: count == 1 ? '1 korg' : '$count korgar',
               ));
             }
             children.add(ListTile(

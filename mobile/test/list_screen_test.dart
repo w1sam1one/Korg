@@ -34,6 +34,8 @@ void main() {
     final size = tester.getSize(find.ancestor(of: button, matching: find.byType(FilledButton)));
     expect(size.width, greaterThanOrEqualTo(64));
     expect(size.height, greaterThanOrEqualTo(64));
+    await tester.ensureVisible(button); // hela knappen ska vara inom skärmen innan trycket
+    await tester.pump();
     await tester.tap(button);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
