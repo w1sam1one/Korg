@@ -65,11 +65,12 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Skapa android/ och lägg in behörigheter
+      - name: Skapa android/ och lägg in behörigheter och appikon
         run: |
           flutter create --org se.korgrundan --project-name korgrundan --platforms=android .
           python3 tool/patch_platforms.py --allow-http
           flutter pub get
+          dart run flutter_launcher_icons
       # Bygget laddar ner Gradle-plugin och Android NDK (cirka 700 MB) varje gång. Nedladdningen
       # bryts ibland, så ett misslyckat bygge provas en gång till innan jobbet fäller.
       - name: Bygg debug-APK

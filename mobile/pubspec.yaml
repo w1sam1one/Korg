@@ -1,7 +1,7 @@
 name: korgrundan
-description: Korgrundan – vilka papperskorgar som hör till ett läge, var de står och i vilken ordning de ska tömmas.
+description: Korgrundan – vilka papperskorgar som hör till ett leg, var de står och i vilken ordning de ska tömmas.
 publish_to: 'none'
-version: 1.3.1+5  # håll i takt med AppConfig.appVersion i lib/config.dart
+version: 1.4.0+6  # håll i takt med AppConfig.appVersion i lib/config.dart
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -23,8 +23,23 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: '>=5.0.0 <7.0.0'
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/logo.png
+    - assets/logo.png # logon på inloggningsskärmen
+
+# Appikonen (logo A, korg med bock). Körs av setup.sh efter `flutter create`:
+#   dart run flutter_launcher_icons
+# Bilderna i assets/icon/ är bara underlag till ikonen och följer inte med i appen.
+# Källfilerna (SVG) ligger i tool/logo/.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/icon/icon.png
+  adaptive_icon_background: "#003D7A"
+  adaptive_icon_foreground: assets/icon/icon_foreground.png
+  adaptive_icon_monochrome: assets/icon/icon_monochrome.png
+  remove_alpha_ios: true
+  min_sdk_android: 23
