@@ -11,6 +11,7 @@ import '../services/api_client.dart';
 import '../services/local_router.dart';
 import '../services/local_store.dart';
 import '../services/location_service.dart';
+import '../services/offline_login.dart';
 
 /// Appens samlade tillstånd.
 ///
@@ -21,8 +22,10 @@ import '../services/location_service.dart';
 class AppState extends ChangeNotifier {
   /// Parametrarna utöver [store] finns för testerna: [now] ställer om klockan, och
   /// [allowServerChange] och [buildApiUrl] ersätter värdena från bygget (AppConfig).
-  AppState(this.store, {DateTime Function()? now, bool? allowServerChange, String? buildApiUrl})
+  AppState(this.store,
+      {DateTime Function()? now, bool? allowServerChange, String? buildApiUrl, OfflineLogin? offlineLogin})
       : _now = now ?? DateTime.now,
+        _offlineLogin = offlineLogin ?? OfflineLogin(),
         allowServerChange = allowServerChange ?? AppConfig.allowServerChange,
         _buildApiUrl = buildApiUrl ?? AppConfig.defaultApiUrl,
         api = ApiClient(
@@ -40,6 +43,7 @@ class AppState extends ChangeNotifier {
   final bool allowServerChange;
   final String _buildApiUrl;
   final DateTime Function() _now;
+  final OfflineLogin _offlineLogin;
   final ApiClient api;
   final Uuid _uuid = const Uuid();
   final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
@@ -81,6 +85,13 @@ class AppState extends ChangeNotifier {
   /// Räknar händelser som lämnat kön. Se [refreshBins].
   int _acked = 0;
   Timer? _timer;
+
+  /// Lösenordet från en inloggning utan server. Finns bara i minnet, tills appen
+  /// lyckats logga in mot servern med det (se [syncNow]).
+  String? _offlinePassword;
+
+  /// Inloggad utan kontakt med servern: tömningar köas tills appen nått servern.
+  bool get offlineSession => staff != null && api.token == null;
 
   // ================================================================ getters
   bool get loggedIn => staff != null;
@@ -267,7 +278,6 @@ class AppState extends ChangeNotifier {
       _myTasks = mt.map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>()));
     }
     _startTimer();
-    unawaited(refreshAreas());
     unawaited(syncNow());
   }
 
@@ -284,19 +294,61 @@ class AppState extends ChangeNotifier {
   }
 
   // ================================================================ inloggning
+  ///
+  /// Nås inte servern får den som loggat in på telefonen förut logga in ändå
+  /// (se [OfflineLogin]). Appen loggar då in mot servern i bakgrunden så fort den kan.
   Future<void> login(String serverUrl, String username, String password) async {
     api.baseUrl = allowServerChange ? serverUrl : _buildApiUrl;
     final previousId = staff?.id;
-    final r = await api.login(username, password);
+    final ({String token, Staff staff}) r;
+    try {
+      r = await api.login(username, password);
+    } on ApiException catch (e) {
+      if (!e.offline) rethrow;
+      final offlineStaff = await _checkOfflineLogin(username, password);
+      api.token = null;
+      await store.deleteToken();
+      _offlinePassword = password;
+      await _startSession(offlineStaff, previousId);
+      online = false;
+      notifyListeners();
+      return;
+    }
     api.token = r.token;
+    _offlinePassword = null;
     await store.writeToken(r.token);
     if (allowServerChange) {
       await store.setString('server_url', api.baseUrl);
     } else {
       await store.remove('server_url');
     }
-    await store.setJson('staff', r.staff.toJson());
-    if (previousId != null && previousId != r.staff.id) {
+    await _rememberOfflineLogin(username, password, r.staff);
+    await _startSession(r.staff, previousId);
+    online = true;
+    notifyListeners();
+    await refreshData();
+    unawaited(syncNow());
+  }
+
+  Future<Staff> _checkOfflineLogin(String username, String password) async {
+    final all = OfflineLogin.decode(await store.readOfflineLogins());
+    final res = await OfflineLogin.check(all, username, password, _now());
+    await store.writeOfflineLogins(OfflineLogin.encode(all)); // antal fel i rad
+    if (res is OfflineLoginError) {
+      throw ApiException(res == OfflineLoginError.wrongPassword ? 401 : null, res.message);
+    }
+    return res as Staff;
+  }
+
+  Future<void> _rememberOfflineLogin(String username, String password, Staff s) async {
+    final all = OfflineLogin.decode(await store.readOfflineLogins());
+    final updated = await _offlineLogin.remember(all, username: username, password: password, staff: s, now: _now());
+    await store.writeOfflineLogins(OfflineLogin.encode(updated));
+  }
+
+  Future<void> _startSession(Staff s, int? previousId) async {
+    await store.setJson('staff', s.toJson());
+    if (previousId != null && previousId != s.id) {
       // En annan person loggar in utan att den förra loggat ut (inloggningen hade gått ut).
       // Rensa även det som sparats i telefonen, annars får den nya personen den förras
       // leg och runda när appen startas om. Kön rörs inte: den är märkt per person.
@@ -312,14 +364,43 @@ class AppState extends ChangeNotifier {
         await store.remove(k);
       }
     }
-    staff = r.staff;
+    staff = s;
     authExpired = false;
     lastError = null;
-    online = true;
+    if (areas.isEmpty) areas = _readCachedAreas();
     _startTimer();
-    notifyListeners();
-    await refreshAreas();
-    unawaited(syncNow());
+  }
+
+  /// Loggar in mot servern med lösenordet från en inloggning utan server.
+  /// true = appen har nu en giltig inloggning.
+  Future<bool> _reconnect(Staff me) async {
+    final pw = _offlinePassword;
+    if (pw == null) {
+      authExpired = true;
+      return false;
+    }
+    try {
+      final r = await api.login(me.username, pw);
+      if (r.staff.id != me.id) throw const ApiException(401, 'Fel användare');
+      api.token = r.token;
+      _offlinePassword = null;
+      await store.writeToken(r.token);
+      await store.setJson('staff', r.staff.toJson());
+      await _rememberOfflineLogin(me.username, pw, r.staff);
+      staff = r.staff;
+      online = true;
+      return true;
+    } on ApiException catch (e) {
+      if (e.offline) {
+        online = false;
+      } else {
+        // Lösenordet har bytts, kontot är avstängt eller servern spärrar: logga in igen.
+        // Tömningarna ligger kvar i kön tills dess.
+        _offlinePassword = null;
+        authExpired = true;
+      }
+      return false;
+    }
   }
 
   /// Loggar ut. Osynkade händelser ligger kvar i kön och skickas nästa gång
@@ -339,6 +420,7 @@ class AppState extends ChangeNotifier {
     _myEmpties = {};
     _myTasks = {};
     api.token = null;
+    _offlinePassword = null;
     await store.clearSession();
     notifyListeners();
   }
@@ -352,9 +434,11 @@ class AppState extends ChangeNotifier {
 
   void _loadAreaCache(int areaId) {
     final b = store.getJson('bins_$areaId');
-    bins = b is List ? b.map((e) => Bin.fromJson((e as Map).cast<String, dynamic>())).toList() : [];
+    // Det som köats men inte skickats läggs ovanpå, även för ett leg som sparats från servern.
+    bins = _applyPending(b is List ? b.map((e) => Bin.fromJson((e as Map).cast<String, dynamic>())).toList() : <Bin>[]);
     final t = store.getJson('tasks_$areaId');
-    tasks = t is List ? t.map((e) => AreaTask.fromJson((e as Map).cast<String, dynamic>())).toList() : [];
+    tasks = _applyPendingTasks(
+        t is List ? t.map((e) => AreaTask.fromJson((e as Map).cast<String, dynamic>())).toList() : <AreaTask>[]);
     // Ett sparat ruttförslag används bara om optimeringen är påslagen. Annars gäller admins ordning.
     final r = AppConfig.routeOptimizationEnabled ? store.getJson('route_$areaId') : null;
     route = r is Map ? RoutePlan.fromJson(r.cast<String, dynamic>()) : null;
@@ -381,6 +465,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshAreas() async {
+    if (api.token == null) return; // inloggad utan server: listan i telefonen gäller
     try {
       areas = await api.areas();
       online = true;
@@ -410,7 +495,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshBins({int attempt = 0}) async {
     final area = currentArea;
-    if (area == null) return;
+    if (area == null || api.token == null) return;
     try {
       final ackedBefore = _acked;
       final fresh = await api.areaBins(area.id);
@@ -424,23 +509,99 @@ class AppState extends ChangeNotifier {
         await refreshBins(attempt: attempt + 1);
         return;
       }
-      bins = _applyPending(fresh);
-      tasks = _applyPendingTasks(freshTasks);
-      await _saveTasks();
-      // Ta bort korgar ur rutten som inte längre hör till leget.
-      final r = route;
-      if (r != null) {
-        final ids = bins.map((b) => b.id).toSet();
-        if (r.order.any((id) => !ids.contains(id))) {
-          route = null;
-          await store.remove('route_${area.id}');
-        }
-      }
-      await _saveBins();
+      await _setCurrentFromServer(area, fresh, freshTasks);
     } on ApiException catch (e) {
       _handleError(e);
     }
     notifyListeners();
+  }
+
+  /// Visar serverns korgar och ytor för dagens leg, med det som ännu inte skickats ovanpå.
+  Future<void> _setCurrentFromServer(Area area, List<Bin> fresh, List<AreaTask> freshTasks) async {
+    bins = _applyPending(fresh);
+    tasks = _applyPendingTasks(freshTasks);
+    await _saveTasks();
+    // Ta bort korgar ur rutten som inte längre hör till leget.
+    final r = route;
+    if (r != null) {
+      final ids = bins.map((b) => b.id).toSet();
+      if (r.order.any((id) => !ids.contains(id))) {
+        route = null;
+        await store.remove('route_${area.id}');
+      }
+    }
+    await _saveBins();
+  }
+
+  /// Senaste ändringsräknaren från servern (se [refreshData]).
+  int? get _rev => int.tryParse(store.getString('rev') ?? '');
+
+  /// Hämtar admins ändringar i bakgrunden. Frågar först om något har ändrats (ett
+  /// litet svar) och hämtar i så fall alla leg med korgar och ytor på en gång, så att
+  /// appen kan användas i vilket leg som helst utan täckning. En server före API 1.3
+  /// saknar räknaren: då hämtas listan med leg och dagens leg som förut.
+  Future<void> refreshData({int attempt = 0}) async {
+    if (staff == null || api.token == null) return;
+    try {
+      final ackedBefore = _acked;
+      final int rev;
+      try {
+        rev = await api.changes();
+      } on ApiException catch (e) {
+        if (e.statusCode != 404) rethrow;
+        await refreshAreas();
+        await refreshBins();
+        return;
+      }
+      online = true;
+      if (rev == _rev) {
+        notifyListeners();
+        return;
+      }
+      final snap = await api.snapshot();
+      // Som i refreshBins: ett svar som är äldre än en nyss kvitterad händelse visas inte.
+      if (ackedBefore != _acked && attempt < 3) {
+        await refreshData(attempt: attempt + 1);
+        return;
+      }
+      await _applySnapshot(snap);
+    } on ApiException catch (e) {
+      _handleError(e);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _applySnapshot(Snapshot snap) async {
+    areas = snap.areas;
+    await store.setJson('areas', areas.map((a) => a.toJson()).toList());
+    final binsBy = <int, List<Bin>>{};
+    for (final b in snap.bins) {
+      if (b.areaId != null) binsBy.putIfAbsent(b.areaId!, () => []).add(b);
+    }
+    final tasksBy = <int, List<AreaTask>>{};
+    for (final t in snap.tasks) {
+      if (t.areaId != null) tasksBy.putIfAbsent(t.areaId!, () => []).add(t);
+    }
+    final ids = <int>{};
+    for (final a in areas) {
+      ids.add(a.id);
+      await store.setJson('bins_${a.id}', (binsBy[a.id] ?? const <Bin>[]).map((b) => b.toJson()).toList());
+      await store.setJson('tasks_${a.id}', (tasksBy[a.id] ?? const <AreaTask>[]).map((t) => t.toJson()).toList());
+    }
+    // Städa bort leg som admin tagit bort.
+    final stale = RegExp(r'^(bins|tasks|route)_(\d+)$');
+    for (final k in store.keys.toList()) {
+      final m = stale.firstMatch(k);
+      if (m != null && !ids.contains(int.parse(m.group(2)!))) await store.remove(k);
+    }
+    final cur = currentArea;
+    if (cur != null) {
+      for (final a in areas) {
+        if (a.id == cur.id) currentArea = a;
+      }
+      await _setCurrentFromServer(currentArea!, binsBy[cur.id] ?? const [], tasksBy[cur.id] ?? const []);
+    }
+    await store.setString('rev', '${snap.rev}');
   }
 
   /// Lägger köade (ännu inte skickade) händelser ovanpå serverns data,
@@ -725,6 +886,8 @@ class AppState extends ChangeNotifier {
     var failed = false;
     notifyListeners();
     try {
+      // Inloggad utan server: logga in mot servern först, annars kan inget skickas.
+      if (api.token == null && !await _reconnect(me)) return;
       final ops = store.pendingOps().where((o) => o.staffId == me.id).toList();
       for (var i = 0; i < ops.length; i += 100) {
         await _sendChunk(ops.sublist(i, math.min(i + 100, ops.length)));
@@ -732,7 +895,7 @@ class AppState extends ChangeNotifier {
       online = true;
       authExpired = false;
       lastSyncAt = _now();
-      if (refresh) await refreshBins();
+      if (refresh) await refreshData();
     } on ApiException catch (e) {
       failed = true;
       _handleError(e);

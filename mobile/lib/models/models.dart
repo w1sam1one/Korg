@@ -245,6 +245,23 @@ class AreaTask {
 }
 
 /// Personal
+/// Allt appen behöver för alla leg på en gång (GET /api/snapshot).
+class Snapshot {
+  const Snapshot({required this.rev, required this.areas, required this.bins, required this.tasks});
+
+  final int rev;
+  final List<Area> areas;
+  final List<Bin> bins;
+  final List<AreaTask> tasks;
+
+  factory Snapshot.fromJson(Map<String, dynamic> j) => Snapshot(
+        rev: j['rev'] as int,
+        areas: (j['areas'] as List).map((e) => Area.fromJson(e as Map<String, dynamic>)).toList(),
+        bins: (j['bins'] as List).map((e) => Bin.fromJson(e as Map<String, dynamic>)).toList(),
+        tasks: (j['tasks'] as List).map((e) => AreaTask.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+}
+
 class Staff {
   final int id;
   final String name;
