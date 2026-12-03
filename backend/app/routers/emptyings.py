@@ -29,8 +29,8 @@ def csv_safe(value: object) -> str:
 @router.post("/sync", response_model=SyncOut)
 def sync(body: SyncIn, staff: Staff = Depends(current_staff), db: Session = Depends(get_db)):
     """Tar emot appens offline-kö. Varje händelse har ett klient-UUID och kan skickas flera gånger utan dubbletter."""
-    results, bins, tasks = apply_ops(db, staff, body.ops)
-    return SyncOut(results=results, bins=bins, tasks=tasks)
+    results, bins, tasks, issues = apply_ops(db, staff, body.ops)
+    return SyncOut(results=results, bins=bins, tasks=tasks, issues=issues)
 
 
 @router.get("/emptyings", response_model=list[EmptyingOut])

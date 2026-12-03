@@ -1,9 +1,10 @@
-"""Datamodell: Korg (Bin), Leg (Area), Personal (Staff), tömningslogg (Emptying)
-och ytuppgifter (AreaTask) med logg (TaskCompletion)."""
+"""Datamodell: Korg (Bin), Leg (Area), Personal (Staff), tömningslogg (Emptying),
+ytuppgifter (AreaTask) med logg (TaskCompletion) och ärenden (Issue) med bilder (IssuePhoto)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -42,6 +43,9 @@ class Base(DeclarativeBase):
 BIN_STATUSES = ("ok", "snart_full", "full")
 # Typer av ytuppgifter: plocka skräp för hand, eller blåsa skräpet till en sopmaskin.
 TASK_KINDS = ("plocka", "blasa")
+# Ärendens allvarlighetsgrad och status.
+ISSUE_SEVERITIES = ("lag", "medel", "hog")
+ISSUE_STATUSES = ("oppen", "avslutad")
 
 
 class Area(Base):
@@ -81,12 +85,33 @@ class Staff(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Ökas vid lösenordsbyte/inaktivering så att gamla token slutar gälla.
     token_version: Mapped[int] = mapped_column(Integer, default=0)
+    # Leget som personen senast valde i appen, och när. Används för att skicka admins
+    # ärenden till dem som har leget idag. Rapporteras av appen (sync-händelsen area_day).
+    current_area_id: Mapped[int | None] = mapped_column(
+        ForeignKey("areas.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    current_area_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
-    default_area: Mapped[Area | None] = relationship()
+    default_area: Mapped[Area | None] = relationship(foreign_keys=[default_area_id])
+    current_area: Mapped[Area | None] = relationship(foreign_keys=[current_area_id])
 
     @property
     def default_area_name(self) -> str | None:
         return self.default_area.name if self.default_area else None
+
+    @property
+    def current_area_name(self) -> str | None:
+        return self.current_area.name if self.current_area else None
+
+    @property
+    def current_area_today(self) -> bool:
+        """Valde personen leget idag (lokal tid)? Bara då skickas admins ärenden dit."""
+        if self.current_area_id is None or self.current_area_at is None:
+            return False
+        from .config import settings  # sen import: config läser miljön vid start
+
+        tz = ZoneInfo(settings.timezone)
+        return self.current_area_at.astimezone(tz).date() == utcnow().astimezone(tz).date()
 
 
 class Bin(Base):
@@ -218,3 +243,75 @@ class TaskCompletion(Base):
     @property
     def staff_name(self) -> str | None:
         return self.staff.name if self.staff else None
+
+
+class Issue(Base):
+    """Ärende – något personalen hittat ute (eller som admin vill ha åtgärdat) på en plats i ett leg.
+
+    Personalen skapar ärenden via /api/sync (issue_create), så att det fungerar offline.
+    client_id är klientens UUID och gör det idempotent. Admin skapar via /api/issues.
+    """
+
+    __tablename__ = "issues"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    area_id: Mapped[int | None] = mapped_column(ForeignKey("areas.id", ondelete="SET NULL"), nullable=True, index=True)
+    lat: Mapped[float] = mapped_column(Float)
+    lng: Mapped[float] = mapped_column(Float)
+    description: Mapped[str] = mapped_column(String(500), default="")
+    severity: Mapped[str] = mapped_column(String(10), default="medel")  # lag | medel | hog
+    status: Mapped[str] = mapped_column(String(10), default="oppen", index=True)  # oppen | avslutad
+    source: Mapped[str] = mapped_column(String(10), default="personal")  # personal | admin
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)  # när det hände ute
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, index=True)
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True)
+    close_note: Mapped[str] = mapped_column(String(500), default="")
+    # Händelse-id för avslutet, så att samma avslut kan skickas flera gånger.
+    close_event_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # När admin öppnade ärendet igen. Ett avslut som gjordes före det räknas inte.
+    reopened_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    area: Mapped[Area | None] = relationship()
+    creator: Mapped[Staff | None] = relationship(foreign_keys=[created_by])
+    closer: Mapped[Staff | None] = relationship(foreign_keys=[closed_by])
+    photos: Mapped[list[IssuePhoto]] = relationship(
+        back_populates="issue", cascade="all, delete-orphan", order_by="IssuePhoto.id"
+    )
+
+    @property
+    def area_name(self) -> str | None:
+        return self.area.name if self.area else None
+
+    @property
+    def created_by_name(self) -> str | None:
+        return self.creator.name if self.creator else None
+
+    @property
+    def closed_by_name(self) -> str | None:
+        return self.closer.name if self.closer else None
+
+
+class IssuePhoto(Base):
+    """Bild till ett ärende. Själva bilden ligger som fil i DATA_DIR/issue_photos (inte i databasen).
+
+    Servern sparar alltid om bilden som JPEG, så att metadata (t.ex. GPS och telefonmodell) försvinner.
+    """
+
+    __tablename__ = "issue_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="rapport")  # rapport | avslut
+    filename: Mapped[str] = mapped_column(String(80))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    issue: Mapped[Issue] = relationship(back_populates="photos")

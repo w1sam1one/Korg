@@ -11,14 +11,14 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db import SessionLocal
 from .migrate import upgrade_database
-from .routers import areas, auth, bins, emptyings, route, staff, tasks
+from .routers import areas, auth, bins, emptyings, issues, route, staff, tasks
 from .seed import seed_demo
 
 log = logging.getLogger("korgrundan")
 ADMIN_DIR = Path(__file__).resolve().parent.parent / "admin"
 
 # Höjs när API:t ändras på ett sätt som appen behöver känna till.
-API_VERSION = "1.2"
+API_VERSION = "1.3"
 
 
 @asynccontextmanager
@@ -38,7 +38,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Korgrundan API",
-    description="Internt driftverktyg för gaturenhållning: korgar, leg, ytuppgifter, rutter och tömningslogg.",
+    description="Internt driftverktyg för gaturenhållning: korgar, leg, ytuppgifter, ärenden, rutter och tömningslogg.",
     version=API_VERSION,
     lifespan=lifespan,
     docs_url="/docs" if settings.docs_enabled else None,
@@ -61,7 +61,7 @@ def _admin_csp() -> str:
     # Admin-vyn laddar bara egna filer. Kartbilder får hämtas från kartservern.
     return (
         "default-src 'none'; script-src 'self'; style-src 'self'; "
-        f"img-src 'self' data: {settings.tile_origin}; connect-src 'self'; "
+        f"img-src 'self' data: blob: {settings.tile_origin}; connect-src 'self'; "
         "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 
@@ -96,7 +96,16 @@ async def security_and_version(request: Request, call_next):
     return response
 
 
-for r in (auth.router, areas.router, bins.router, staff.router, emptyings.router, route.router, tasks.router):
+for r in (
+    auth.router,
+    areas.router,
+    bins.router,
+    staff.router,
+    emptyings.router,
+    route.router,
+    tasks.router,
+    issues.router,
+):
     app.include_router(r)
 
 

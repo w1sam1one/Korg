@@ -20,7 +20,9 @@ def _check_area(db: Session, area_id: int | None) -> None:
 
 @router.get("", response_model=list[StaffOut])
 def list_staff(_: Staff = Depends(require_admin), db: Session = Depends(get_db)):
-    return db.scalars(select(Staff).options(selectinload(Staff.default_area)).order_by(Staff.name)).all()
+    return db.scalars(
+        select(Staff).options(selectinload(Staff.default_area), selectinload(Staff.current_area)).order_by(Staff.name)
+    ).all()
 
 
 @router.post("", response_model=StaffOut, status_code=201)
