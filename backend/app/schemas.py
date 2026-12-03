@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 Status = Literal["ok", "snart_full", "full"]
 TaskKind = Literal["plocka", "blasa"]
 Role = Literal["staff", "admin"]
+# Ärenden: allvarlighetsgrad låg/medel/hög och status öppen/avslutad.
+Severity = Literal["lag", "medel", "hog"]
+IssueStatus = Literal["oppen", "avslutad"]
+PhotoKind = Literal["rapport", "avslut"]
 
 
 def _aware(v: datetime | None) -> datetime | None:
@@ -150,6 +154,59 @@ class TaskCompletionOut(ORM):
     undone_at: datetime | None
 
 
+# ---------- Ärenden ----------
+class IssuePhotoOut(ORM):
+    id: int
+    client_id: str
+    kind: PhotoKind
+    width: int
+    height: int
+    created_at: datetime
+
+
+class IssueOut(ORM):
+    id: int
+    client_id: str
+    area_id: int | None
+    area_name: str | None
+    lat: float
+    lng: float
+    description: str
+    severity: Severity
+    status: IssueStatus
+    source: Literal["personal", "admin"]
+    created_by: int | None
+    created_by_name: str | None
+    created_at: datetime
+    received_at: datetime
+    closed_at: datetime | None
+    closed_by: int | None
+    closed_by_name: str | None
+    close_note: str
+    updated_at: datetime
+    photos: list[IssuePhotoOut] = []
+
+
+class IssueCreate(BaseModel):
+    """Admin skapar ett ärende och skickar det till dem som har leget idag."""
+
+    area_id: int
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    severity: Severity = "medel"
+    description: str = Field(min_length=1, max_length=500)
+
+
+class IssueUpdate(BaseModel):
+    area_id: int | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    severity: Severity | None = None
+    description: str | None = Field(default=None, max_length=500)
+    status: IssueStatus | None = None
+    close_note: str | None = Field(default=None, max_length=500)
+
+
 # ---------- Personal ----------
 class StaffOut(ORM):
     id: int
@@ -159,6 +216,12 @@ class StaffOut(ORM):
     default_area_id: int | None
     default_area_name: str | None
     active: bool
+    # Leget personen valde senast i appen (ny i API 1.3). Se current_area_today.
+    current_area_id: int | None = None
+    current_area_name: str | None = None
+    current_area_at: datetime | None = None
+    # Har personen valt leget idag (lokal tid)? Då får den admins ärenden i det leget.
+    current_area_today: bool = False
 
 
 class StaffCreate(BaseModel):
@@ -219,12 +282,28 @@ class SyncOp(BaseModel):
     """En köad händelse från appen. id = klientens UUID (idempotensnyckel)."""
 
     id: str = Field(min_length=8, max_length=64)
-    type: Literal["empty", "undo_empty", "status", "task_done", "undo_task_done"]
+    type: Literal[
+        "empty",
+        "undo_empty",
+        "status",
+        "task_done",
+        "undo_task_done",
+        # Nya i API 1.3:
+        "issue_create",  # nytt ärende (id = ärendets klient-UUID)
+        "issue_close",  # avsluta ärende (target_id = ärendets klient-UUID)
+        "area_day",  # personen har valt leget area_id idag
+    ]
     at: datetime
     bin_id: int | None = None
     task_id: int | None = None
     status: Status | None = None
     target_id: str | None = Field(default=None, max_length=64)
+    # För ärenden och area_day:
+    area_id: int | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    severity: Severity | None = None
+    text: str | None = Field(default=None, max_length=500)
 
     @field_validator("at")
     @classmethod
@@ -248,6 +327,7 @@ class SyncOut(BaseModel):
     results: list[SyncResult]
     bins: list[BinOut]
     tasks: list[TaskOut] = []
+    issues: list[IssueOut] = []
 
 
 class StatusIn(BaseModel):
@@ -298,3 +378,6 @@ class SnapshotOut(BaseModel):
     areas: list[AreaOut]
     bins: list[BinOut]
     tasks: list[TaskOut]
+
+
+SyncOut.model_rebuild()

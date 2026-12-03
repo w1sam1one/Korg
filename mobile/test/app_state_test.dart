@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:korgrundan/models/models.dart';
+import 'package:korgrundan/services/issue_alerts.dart';
 import 'package:korgrundan/services/api_client.dart';
 import 'package:korgrundan/services/local_store.dart';
 import 'package:korgrundan/services/offline_login.dart';
@@ -14,7 +16,14 @@ import 'package:korgrundan/state/app_state.dart';
 class FakeStore implements LocalStore {
   final Map<String, String> kv = {};
   final Map<String, String> queue = {};
+  final Map<String, String> photos = {};
   String? token;
+
+  /// Kön utan area_day (dagens leg, som appen köar när ett leg väljs).
+  Map<String, String> get work => {
+        for (final e in queue.entries)
+          if (!e.value.contains('"type":"area_day"')) e.key: e.value,
+      };
 
   @override
   Future<void> init() async {}
@@ -62,6 +71,21 @@ class FakeStore implements LocalStore {
   @override
   Future<void> removeOp(String id) async => queue.remove(id);
   @override
+  List<PendingPhoto> pendingPhotos() =>
+      photos.values.map((s) => PendingPhoto.fromJson(jsonDecode(s) as Map<String, dynamic>)).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  @override
+  Uint8List? photoData(String id) {
+    final s = photos[id];
+    return s == null ? null : base64Decode((jsonDecode(s) as Map)['data'] as String);
+  }
+
+  @override
+  Future<void> addPhoto(PendingPhoto p, Uint8List data) async =>
+      photos[p.id] = jsonEncode({...p.toJson(), 'data': base64Encode(data)});
+  @override
+  Future<void> removePhoto(String id) async => photos.remove(id);
+  @override
   Future<void> clearSession() async {
     kv.removeWhere((k, _) => !LocalStore.keepOnLogout(k));
     token = null;
@@ -85,6 +109,9 @@ class FakeServer {
 
   /// Nästa tömning svarar "försök igen" (som vid en konflikt i databasen) utan att sparas.
   bool failNextEmpty = false;
+
+  /// true = servern är äldre än API 1.3: anrop med ärendehändelser eller area_day underkänns (422).
+  bool rejectIssueOps = false;
 
   /// Ett anrop som innehåller en händelse för den här korgen underkänns helt (422),
   /// som när servern inte kan tolka en händelse.
@@ -145,6 +172,49 @@ class FakeServer {
       'last_done_by': mine.isEmpty ? null : 2,
     };
   }
+
+  /// false = servern är äldre än API 1.3 och saknar ärenden.
+  bool issuesEnabled = true;
+
+  /// Ärenden: klient-id -> ärendet som servern skickar det.
+  final Map<String, Map<String, dynamic>> issues = {};
+
+  /// Leg som appen rapporterat (area_day), i ordning.
+  final List<int> areaDays = [];
+
+  /// Uppladdade bilder: bild-id -> {issue, kind, bytes}.
+  final Map<String, Map<String, dynamic>> photos = {};
+
+  /// Nästa bilduppladdning svarar så här (t.ex. 413), annars 200.
+  int? nextPhotoStatus;
+  int _nextIssueId = 1;
+
+  /// Admin skapar ett ärende i leget.
+  Map<String, dynamic> addAdminIssue(String text, {String severity = 'hog', String? clientId}) {
+    final cid = clientId ?? 'admin-${_nextIssueId.toString().padLeft(4, '0')}-0000';
+    return issues[cid] = _newIssue(cid, text, severity, 'admin', 1, DateTime.now().toUtc().toIso8601String());
+  }
+
+  Map<String, dynamic> _newIssue(String cid, String text, String severity, String source, int by, String at) => {
+        'id': _nextIssueId++,
+        'client_id': cid,
+        'area_id': 1,
+        'area_name': 'Centrum Nord',
+        'lat': 57.705,
+        'lng': 11.965,
+        'description': text,
+        'severity': severity,
+        'status': 'oppen',
+        'source': source,
+        'created_by': by,
+        'created_by_name': source == 'admin' ? 'Admin' : 'Anna',
+        'created_at': at,
+        'closed_at': null,
+        'closed_by': null,
+        'closed_by_name': null,
+        'close_note': '',
+        'photos': <Map<String, dynamic>>[],
+      };
 
   List<Map<String, dynamic>> _areas() => [
         {
@@ -219,6 +289,9 @@ class FakeServer {
       case '/api/areas/1/tasks':
         if (!tasksEnabled) return http.Response('{"detail":"Not Found"}', 404);
         body = [_task(10), _task(11)];
+      case '/api/areas/1/issues':
+        if (!issuesEnabled) return http.Response('{"detail":"Not Found"}', 404);
+        body = issues.values.toList();
       case '/api/sync':
         final g = gate;
         if (g != null) await g.future;
@@ -226,6 +299,10 @@ class FakeServer {
         if (mode == 'offline') throw http.ClientException('ingen täckning');
         final results = [];
         final ops = ((jsonDecode(req.body) as Map)['ops'] as List).cast<Map<String, dynamic>>();
+        const newTypes = {'issue_create', 'issue_close', 'area_day'};
+        if (rejectIssueOps && ops.any((o) => newTypes.contains(o['type']))) {
+          return http.Response('{"detail":"Ogiltig händelse"}', 422, headers: {'content-type': 'application/json'});
+        }
         if (rejectBinId != null && ops.any((o) => o['bin_id'] == rejectBinId)) {
           return http.Response('{"detail":"Ogiltig händelse"}', 422, headers: {'content-type': 'application/json'});
         }
@@ -243,6 +320,26 @@ class FakeServer {
             taskDones.putIfAbsent(o['id'] as String, () => {'task_id': o['task_id'], 'at': o['at'], 'undone': false});
           } else if (o['type'] == 'undo_task_done') {
             taskDones[o['target_id']]?['undone'] = true;
+          } else if (o['type'] == 'area_day') {
+            areaDays.add(o['area_id'] as int);
+          } else if (o['type'] == 'issue_create') {
+            issues.putIfAbsent(
+                o['id'] as String,
+                () => _newIssue(o['id'] as String, (o['text'] as String?) ?? '', o['severity'] as String, 'personal',
+                    staffId, o['at'] as String));
+          } else if (o['type'] == 'issue_close') {
+            final i = issues[o['target_id']];
+            if (i == null) {
+              results.add({'id': o['id'], 'ok': false, 'error': 'Ärendet finns inte längre', 'permanent': true});
+              continue;
+            }
+            if (i['status'] == 'oppen') {
+              i['status'] = 'avslutad';
+              i['closed_at'] = o['at'];
+              i['closed_by'] = staffId;
+              i['closed_by_name'] = 'Anna';
+              i['close_note'] = o['text'] ?? '';
+            }
           }
           results.add({'id': o['id'], 'ok': true, 'error': null, 'permanent': false});
           rev++;
@@ -250,7 +347,31 @@ class FakeServer {
         if (mode == 'lostResponse') throw http.ClientException('anslutningen bröts');
         body = {'results': results, 'bins': []};
       default:
-        return http.Response('{"detail":"Not Found"}', 404);
+        final m = RegExp(r'^/api/issues/([^/]+)/photos/([^/]+)$').firstMatch(req.url.path);
+        if (m != null && req.method == 'PUT') {
+          final issue = issues[m.group(1)];
+          if (issue == null) return http.Response('{"detail":"Ärendet finns inte (än)"}', 404);
+          final st = nextPhotoStatus;
+          nextPhotoStatus = null;
+          if (st != null && st != 200) return http.Response('{"detail":"Nej"}', st);
+          if (!photos.containsKey(m.group(2))) {
+            photos[m.group(2)!] = {
+              'issue': m.group(1),
+              'kind': req.url.queryParameters['kind'],
+              'bytes': req.bodyBytes
+            };
+            (issue['photos'] as List)
+                .add({'id': photos.length, 'client_id': m.group(2), 'kind': req.url.queryParameters['kind']});
+          }
+          body = {'id': photos.length, 'client_id': m.group(2)};
+        } else if (m != null && req.method == 'GET') {
+          final p = photos.values.where((x) => true).toList();
+          final idx = int.tryParse(m.group(2)!) ?? 0;
+          if (idx < 1 || idx > p.length) return http.Response('', 404);
+          return http.Response.bytes(p[idx - 1]['bytes'] as List<int>, 200, headers: {'content-type': 'image/jpeg'});
+        } else {
+          return http.Response('{"detail":"Not Found"}', 404);
+        }
     }
     return http.Response.bytes(utf8.encode(jsonEncode(body)), 200, headers: {'content-type': 'application/json'});
   }
@@ -272,13 +393,15 @@ Future<void> pump() async {
   }
 }
 
-Future<(AppState, FakeServer, FakeStore)> start({DateTime Function()? now, bool snapshot = false}) async {
-  final server = FakeServer()..snapshotEnabled = snapshot;
+Future<(AppState, FakeServer, FakeStore)> start(
+    {DateTime Function()? now, bool snapshot = false, IssueAlerts? alerts, FakeServer? server}) async {
+  server ??= FakeServer();
+  server.snapshotEnabled = snapshot;
   final store = FakeStore();
   final state = http.runWithClient(
     // Få varv i lösenordshashen, så att testerna går fort. Riktiga appen använder standardvärdet.
-    () => AppState(store, now: now, offlineLogin: OfflineLogin(iterations: 1000)),
-    () => MockClient(server.handle),
+    () => AppState(store, now: now, offlineLogin: OfflineLogin(iterations: 1000), alerts: alerts),
+    () => MockClient(server!.handle),
   );
   addTearDown(state.dispose);
   await state.login('http://test', 'anna', 'hemligt');
@@ -826,7 +949,7 @@ void main() {
       server.gate = Completer<void>();
       await state.markTaskDone(state.taskById(10)!);
       await state.refreshBins(); // servern känner inte till uppgiften än
-      expect(store.queue, hasLength(1));
+      expect(store.work, hasLength(1));
       expect(state.isTaskDone(state.taskById(10)!), isTrue);
       server.gate!.complete();
       server.gate = null;
@@ -856,7 +979,7 @@ void main() {
       expect(state.bins.map((b) => b.id), [3, 4]);
       await state.markEmptied(state.bins.first);
       await settle(state);
-      expect(store.queue, hasLength(1));
+      expect(store.work, hasLength(1));
       expect(state.isDone(state.binById(3)!), isTrue);
 
       // Byt fram och tillbaka offline: tömningen syns fortfarande.
@@ -941,7 +1064,7 @@ void main() {
       expect(state.bins.map((b) => b.id), [3, 4]);
       await state.markEmptied(state.bins.first);
       await settle(state);
-      expect(store.queue, hasLength(1));
+      expect(store.work, hasLength(1));
 
       server.mode = 'normal';
       await state.syncNow();
@@ -996,7 +1119,7 @@ void main() {
       server.mode = 'normal';
       await state.syncNow();
       expect(state.authExpired, isTrue);
-      expect(store.queue, hasLength(1), reason: 'tömningen får inte försvinna');
+      expect(store.work, hasLength(1), reason: 'tömningen får inte försvinna');
       expect(server.countedFor(1), 0);
 
       await state.login('http://test', 'anna', 'nytt-losen');

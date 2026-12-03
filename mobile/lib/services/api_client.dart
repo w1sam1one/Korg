@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -54,6 +55,30 @@ class ApiClient {
       return 'Ogiltig serveradress. Exempel: https://korgrundan.example.se';
     }
     return null;
+  }
+
+  /// Skickar ett anrop och returnerar svaret, eller kastar [ApiException].
+  Future<http.Response> _raw(
+    http.BaseRequest req, {
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    req.headers['X-App-Version'] = AppConfig.appVersion;
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    final http.Response res;
+    try {
+      final streamed = await _http.send(req).timeout(timeout);
+      res = await http.Response.fromStream(streamed).timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException.offline('Servern svarar inte (ingen täckning?)');
+    } on SocketException {
+      throw const ApiException.offline('Ingen anslutning till servern');
+    } on http.ClientException {
+      throw const ApiException.offline('Ingen anslutning till servern');
+    } on HandshakeException {
+      throw const ApiException.offline('Säker anslutning misslyckades');
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return res;
+    throw ApiException(res.statusCode, _errorMessage(res.statusCode, utf8.decode(res.bodyBytes, allowMalformed: true)));
   }
 
   Future<dynamic> _send(
@@ -179,6 +204,37 @@ class ApiClient {
       timeout: const Duration(seconds: 30),
     ) as Map<String, dynamic>;
     return RoutePlan.fromJson(j);
+  }
+
+  /// Ärendena i ett leg (öppna, och de som avslutats det senaste dygnet).
+  Future<List<Issue>> areaIssues(int areaId) async {
+    final list = await _send('GET', '/api/areas/$areaId/issues') as List;
+    return list.map((e) => Issue.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  /// Laddar upp en bild till ett ärende. Servern sparar om den utan metadata (GPS m.m.).
+  /// Samma [photoClientId] kan skickas flera gånger utan att bilden sparas två gånger.
+  Future<void> uploadIssuePhoto({
+    required String issueClientId,
+    required String photoClientId,
+    required String kind,
+    required Uint8List data,
+    required String contentType,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl/api/issues/$issueClientId/photos/$photoClientId').replace(queryParameters: {'kind': kind});
+    final req = http.Request('PUT', uri)
+      ..headers['Accept'] = 'application/json'
+      ..headers['Content-Type'] = contentType
+      ..bodyBytes = data;
+    await _raw(req, timeout: const Duration(seconds: 60));
+  }
+
+  /// Hämtar en bild till ett ärende (kräver inloggning).
+  Future<Uint8List> issuePhoto(int issueId, int photoId) async {
+    final req = http.Request('GET', Uri.parse('$_baseUrl/api/issues/$issueId/photos/$photoId'));
+    final res = await _raw(req, timeout: const Duration(seconds: 30));
+    return res.bodyBytes;
   }
 
   Future<List<HistoryEntry>> myHistory({int days = 7}) async {

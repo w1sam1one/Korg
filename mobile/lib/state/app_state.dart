@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
@@ -8,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../config.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/issue_alerts.dart';
 import '../services/local_router.dart';
 import '../services/local_store.dart';
 import '../services/location_service.dart';
@@ -23,7 +25,7 @@ class AppState extends ChangeNotifier {
   /// Parametrarna utöver [store] finns för testerna: [now] ställer om klockan, och
   /// [allowServerChange] och [buildApiUrl] ersätter värdena från bygget (AppConfig).
   AppState(this.store,
-      {DateTime Function()? now, bool? allowServerChange, String? buildApiUrl, OfflineLogin? offlineLogin})
+      {DateTime Function()? now, bool? allowServerChange, String? buildApiUrl, OfflineLogin? offlineLogin, this.alerts})
       : _now = now ?? DateTime.now,
         _offlineLogin = offlineLogin ?? OfflineLogin(),
         allowServerChange = allowServerChange ?? AppConfig.allowServerChange,
@@ -48,6 +50,12 @@ class AppState extends ChangeNotifier {
   final Uuid _uuid = const Uuid();
   final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
 
+  /// Notiser om nya ärenden (null i testerna, eller där notiser inte finns).
+  final IssueAlerts? alerts;
+
+  /// Ber arbetsvyn visa en viss flik (t.ex. Ärenden när någon trycker på en notis).
+  final ValueNotifier<int?> tabRequest = ValueNotifier(null);
+
   Staff? staff;
   List<Area> areas = [];
   Area? currentArea;
@@ -57,6 +65,15 @@ class AppState extends ChangeNotifier {
   List<AreaTask> tasks = [];
   RoutePlan? route;
   LatLng? myPosition;
+
+  /// Ärendena i dagens leg: öppna, och de som avslutats det senaste dygnet.
+  List<Issue> issues = [];
+
+  /// Ärenden (klient-id) som personen redan fått notis om eller sett.
+  Set<String> _seenIssues = {};
+
+  /// Hämtade bilder (bild-id på servern -> bilden). Hålls i minnet medan appen är igång.
+  final Map<int, Uint8List> _photoCache = {};
 
   bool online = true;
 
@@ -224,6 +241,40 @@ class AppState extends ChangeNotifier {
     return best;
   }
 
+  // ---------------------------------------------------------------- ärenden
+  /// Öppna ärenden först (hög → låg, nyast först), avslutade sist.
+  List<Issue> get orderedIssues {
+    int rank(Severity s) => switch (s) { Severity.hog => 0, Severity.medel => 1, Severity.lag => 2 };
+    final open = issues.where((i) => !i.closed).toList()
+      ..sort((a, b) {
+        final c = rank(a.severity).compareTo(rank(b.severity));
+        return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+      });
+    final closed = issues.where((i) => i.closed).toList()
+      ..sort((a, b) => (b.closedAt ?? b.createdAt).compareTo(a.closedAt ?? a.createdAt));
+    return [...open, ...closed];
+  }
+
+  int get openIssueCount => issues.where((i) => !i.closed).length;
+
+  Issue? issueByClientId(String clientId) {
+    for (final i in issues) {
+      if (i.clientId == clientId) return i;
+    }
+    return null;
+  }
+
+  /// Ligger ärendet (eller dess avslut) kvar i kön, alltså inte skickat än?
+  bool isIssuePending(Issue i) {
+    final me = staff;
+    if (me == null) return false;
+    return store.pendingOps().any((o) =>
+            o.staffId == me.id &&
+            ((o.type == 'issue_create' && o.id == i.clientId) ||
+                (o.type == 'issue_close' && o.targetId == i.clientId))) ||
+        store.pendingPhotos().any((p) => p.staffId == me.id && p.issueClientId == i.clientId);
+  }
+
   Bin? binById(int? id) {
     for (final b in bins) {
       if (b.id == id) return b;
@@ -277,6 +328,8 @@ class AppState extends ChangeNotifier {
     if (mt is Map) {
       _myTasks = mt.map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>()));
     }
+    final seen = store.getJson('seen_issues');
+    if (seen is List) _seenIssues = {for (final s in seen) s as String};
     _startTimer();
     unawaited(syncNow());
   }
@@ -290,6 +343,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     themeMode.dispose();
+    tabRequest.dispose();
     super.dispose();
   }
 
@@ -355,12 +409,15 @@ class AppState extends ChangeNotifier {
       currentArea = null;
       bins = [];
       tasks = [];
+      issues = [];
+      _seenIssues = {};
+      _photoCache.clear();
       route = null;
       _myEmpties = {};
       _myTasks = {};
       _manualRoundStart = null;
       _areaPickRequired = false;
-      for (final k in ['current_area', 'area_date', 'my_empties', 'my_tasks', 'round_start']) {
+      for (final k in ['current_area', 'area_date', 'my_empties', 'my_tasks', 'round_start', 'seen_issues']) {
         await store.remove(k);
       }
     }
@@ -369,6 +426,7 @@ class AppState extends ChangeNotifier {
     lastError = null;
     if (areas.isEmpty) areas = _readCachedAreas();
     _startTimer();
+    unawaited(alerts?.requestPermission());
   }
 
   /// Loggar in mot servern med lösenordet från en inloggning utan server.
@@ -412,6 +470,9 @@ class AppState extends ChangeNotifier {
     areas = [];
     bins = [];
     tasks = [];
+    issues = [];
+    _seenIssues = {};
+    _photoCache.clear();
     route = null;
     myPosition = null;
     authExpired = false;
@@ -422,6 +483,7 @@ class AppState extends ChangeNotifier {
     api.token = null;
     _offlinePassword = null;
     await store.clearSession();
+    await alerts?.clearBackgroundState();
     notifyListeners();
   }
 
@@ -439,6 +501,9 @@ class AppState extends ChangeNotifier {
     final t = store.getJson('tasks_$areaId');
     tasks = _applyPendingTasks(
         t is List ? t.map((e) => AreaTask.fromJson((e as Map).cast<String, dynamic>())).toList() : <AreaTask>[]);
+    final i = store.getJson('issues_$areaId');
+    issues = _applyPendingIssues(
+        i is List ? i.map((e) => Issue.fromJson((e as Map).cast<String, dynamic>())).toList() : <Issue>[]);
     // Ett sparat ruttförslag används bara om optimeringen är påslagen. Annars gäller admins ordning.
     final r = AppConfig.routeOptimizationEnabled ? store.getJson('route_$areaId') : null;
     route = r is Map ? RoutePlan.fromJson(r.cast<String, dynamic>()) : null;
@@ -452,6 +517,44 @@ class AppState extends ChangeNotifier {
   Future<void> _saveTasks() async {
     final a = currentArea;
     if (a != null) await store.setJson('tasks_${a.id}', tasks.map((t) => t.toJson()).toList());
+  }
+
+  Future<void> _saveIssues() async {
+    final a = currentArea;
+    if (a != null) await store.setJson('issues_${a.id}', issues.map((i) => i.toJson()).toList());
+  }
+
+  /// Hämtar ärendena. En server före API 1.3 saknar dem (404): då finns inga.
+  Future<List<Issue>> _fetchIssues(int areaId) async {
+    try {
+      return await api.areaIssues(areaId);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return const [];
+      rethrow;
+    }
+  }
+
+  /// Hämtar dagens legs ärenden. Görs vid varje synk (ärendena ingår inte i ändringsräknaren),
+  /// så att ett ärende från admin syns och ger en notis inom en synkperiod.
+  Future<void> refreshIssues({int attempt = 0}) async {
+    final area = currentArea;
+    if (area == null || api.token == null) return;
+    try {
+      final ackedBefore = _acked;
+      final fresh = await _fetchIssues(area.id);
+      if (currentArea?.id != area.id) return; // bytte leg under tiden
+      // Som i refreshBins: ett svar som är äldre än ett nyss kvitterat ärende visas inte.
+      if (ackedBefore != _acked && attempt < 3) {
+        await refreshIssues(attempt: attempt + 1);
+        return;
+      }
+      issues = _applyPendingIssues(fresh);
+      await _saveIssues();
+      await _notifyNewIssues();
+    } on ApiException catch (e) {
+      _handleError(e);
+    }
+    notifyListeners();
   }
 
   /// Hämtar ytuppgifterna. En server före API 1.2 saknar dem (404): då finns inga.
@@ -489,8 +592,15 @@ class AppState extends ChangeNotifier {
     await store.setJson('current_area', a.toJson());
     await store.setString('area_date', _today());
     if (changed) _loadAreaCache(a.id);
+    // Berätta för servern vilket leg personen har idag, så att admins ärenden kommer rätt.
+    final me = staff;
+    if (me != null) {
+      final now = _now().toUtc();
+      await _enqueue(
+          PendingOp(id: _uuid.v4(), type: 'area_day', staffId: me.id, areaId: a.id, at: now, createdAt: now));
+    }
     notifyListeners();
-    await refreshBins();
+    await syncNow();
   }
 
   Future<void> refreshBins({int attempt = 0}) async {
@@ -659,6 +769,72 @@ class AppState extends ChangeNotifier {
       }
     }
     return server.map((t) => byId[t.id]!).toList();
+  }
+
+  /// Samma sak för ärenden: egna ärenden och avslut som inte skickats än, och bilder
+  /// som inte laddats upp än, läggs ovanpå serverns lista.
+  List<Issue> _applyPendingIssues(List<Issue> server) {
+    final me = staff;
+    final area = currentArea;
+    if (me == null || area == null) return server;
+    final byId = {for (final i in server) i.clientId: i};
+    final order = [for (final i in server) i.clientId];
+    for (final op in store.pendingOps()) {
+      if (op.staffId != me.id) continue;
+      if (op.type == 'issue_create' && !byId.containsKey(op.id) && op.areaId == area.id) {
+        byId[op.id] = Issue(
+          clientId: op.id,
+          areaId: area.id,
+          areaName: area.name,
+          lat: op.lat ?? 0,
+          lng: op.lng ?? 0,
+          description: op.text ?? '',
+          severity: severityFromApi(op.severity),
+          createdBy: me.id,
+          createdByName: me.name,
+          createdAt: op.at,
+        );
+        order.add(op.id);
+      } else if (op.type == 'issue_close') {
+        final i = byId[op.targetId];
+        if (i != null && !i.closed) {
+          byId[i.clientId] = i.closedLocally(at: op.at, by: me.id, byName: me.name, note: op.text ?? '');
+        }
+      }
+    }
+    for (final p in store.pendingPhotos()) {
+      final i = byId[p.issueClientId];
+      if (p.staffId != me.id || i == null || i.photos.any((x) => x.clientId == p.id)) continue;
+      byId[i.clientId] = Issue.fromJson({
+        ...i.toJson(),
+        'photos': [
+          ...i.photos.map((x) => x.toJson()),
+          IssuePhoto(clientId: p.id, kind: p.kind).toJson(),
+        ],
+      });
+    }
+    return [for (final id in order) byId[id]!];
+  }
+
+  /// Visar en notis om nya ärenden från admin och sparar dem som sedda.
+  Future<void> _notifyNewIssues() async {
+    final fresh = newAdminIssues(issues, _seenIssues);
+    if (fresh.isNotEmpty) {
+      _seenIssues.addAll(fresh.map((i) => i.clientId));
+      if (_seenIssues.length > 500) _seenIssues = _seenIssues.skip(_seenIssues.length - 500).toSet();
+      await store.setJson('seen_issues', _seenIssues.toList());
+      await alerts?.show(fresh);
+    }
+    final me = staff, area = currentArea;
+    if (me != null && area != null) {
+      await alerts?.saveBackgroundState(BackgroundState(
+        serverUrl: api.baseUrl,
+        staffId: me.id,
+        areaId: area.id,
+        date: _today(),
+        seen: _seenIssues,
+      ));
+    }
   }
 
   AreaTask _applyTaskDone(AreaTask t, DateTime at) {
@@ -847,6 +1023,134 @@ class AppState extends ChangeNotifier {
     unawaited(syncNow(refresh: false));
   }
 
+  // ---------------------------------------------------------------- ärenden
+  /// Skapar ett ärende på [position]. Köas som alla andra händelser och fungerar utan
+  /// täckning. Bilderna sparas i telefonen och laddas upp när ärendet nått servern.
+  Future<Issue> createIssue({
+    required LatLng position,
+    required Severity severity,
+    String description = '',
+    List<({Uint8List bytes, String contentType})> photos = const [],
+  }) async {
+    final me = staff!;
+    final area = currentArea!;
+    final now = _now().toUtc();
+    final id = _uuid.v4();
+    await _enqueue(PendingOp(
+      id: id,
+      type: 'issue_create',
+      staffId: me.id,
+      areaId: area.id,
+      lat: position.latitude,
+      lng: position.longitude,
+      severity: severityToApi(severity),
+      text: description.trim(),
+      at: now,
+      createdAt: now,
+    ));
+    for (final p in photos) {
+      await store.addPhoto(
+        PendingPhoto(id: _uuid.v4(), issueClientId: id, staffId: me.id, createdAt: now, contentType: p.contentType),
+        p.bytes,
+      );
+    }
+    issues = _applyPendingIssues(issues);
+    _seenIssues.add(id);
+    await store.setJson('seen_issues', _seenIssues.toList());
+    await _saveIssues();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+    return issueByClientId(id)!;
+  }
+
+  /// Markerar ett ärende som avslutat, med valfri kommentar och bild.
+  Future<void> closeIssue(Issue issue, {String note = '', ({Uint8List bytes, String contentType})? photo}) async {
+    final me = staff!;
+    final now = _now().toUtc();
+    await _enqueue(PendingOp(
+      id: _uuid.v4(),
+      type: 'issue_close',
+      staffId: me.id,
+      targetId: issue.clientId,
+      text: note.trim(),
+      at: now,
+      createdAt: now,
+    ));
+    if (photo != null) {
+      await store.addPhoto(
+        PendingPhoto(
+          id: _uuid.v4(),
+          issueClientId: issue.clientId,
+          staffId: me.id,
+          createdAt: now,
+          kind: 'avslut',
+          contentType: photo.contentType,
+        ),
+        photo.bytes,
+      );
+    }
+    issues = _applyPendingIssues(issues);
+    await _saveIssues();
+    notifyListeners();
+    unawaited(syncNow(refresh: false));
+  }
+
+  /// En bild som väntar på att laddas upp (null om den redan finns på servern).
+  Uint8List? localPhoto(String photoClientId) => store.photoData(photoClientId);
+
+  /// Hämtar en bild från servern. Sparas i minnet så att den inte hämtas igen.
+  Future<Uint8List?> serverPhoto(Issue issue, IssuePhoto photo) async {
+    final issueId = issue.id, photoId = photo.id;
+    if (issueId == null || photoId == null) return null;
+    final cached = _photoCache[photoId];
+    if (cached != null) return cached;
+    try {
+      final data = await api.issuePhoto(issueId, photoId);
+      if (_photoCache.length > 40) _photoCache.remove(_photoCache.keys.first);
+      _photoCache[photoId] = data;
+      return data;
+    } on ApiException catch (e) {
+      _handleError(e);
+      return null;
+    }
+  }
+
+  /// Laddar upp bilder vars ärende (och avslut) redan nått servern.
+  Future<void> _uploadPhotos() async {
+    final me = staff;
+    if (me == null) return;
+    final waiting = <String?>{
+      for (final o in store.pendingOps())
+        if (o.staffId == me.id && (o.type == 'issue_create' || o.type == 'issue_close'))
+          o.type == 'issue_create' ? o.id : o.targetId,
+    };
+    for (final p in store.pendingPhotos()) {
+      if (p.staffId != me.id || waiting.contains(p.issueClientId)) continue;
+      final data = store.photoData(p.id);
+      if (data == null) {
+        await store.removePhoto(p.id);
+        continue;
+      }
+      try {
+        await api.uploadIssuePhoto(
+          issueClientId: p.issueClientId,
+          photoClientId: p.id,
+          kind: p.kind,
+          data: data,
+          contentType: p.contentType,
+        );
+        _acked++;
+        await store.removePhoto(p.id);
+      } on ApiException catch (e) {
+        // Ingen täckning, utloggad eller fel på servern: försök igen senare.
+        if (e.offline || e.unauthorized || (e.statusCode ?? 500) >= 500 || e.statusCode == 429) rethrow;
+        // Servern sa nej (t.ex. ärendet borttaget eller för stor bild): ge upp just den bilden.
+        await store.removePhoto(p.id);
+        lastError = 'En bild kunde inte sparas: ${e.message}';
+      }
+    }
+  }
+
   Future<void> startNewRound() async {
     _manualRoundStart = _now();
     await store.setString('round_start', _manualRoundStart!.toIso8601String());
@@ -892,10 +1196,14 @@ class AppState extends ChangeNotifier {
       for (var i = 0; i < ops.length; i += 100) {
         await _sendChunk(ops.sublist(i, math.min(i + 100, ops.length)));
       }
+      await _uploadPhotos();
       online = true;
       authExpired = false;
       lastSyncAt = _now();
-      if (refresh) await refreshData();
+      if (refresh) {
+        await refreshData();
+        await refreshIssues();
+      }
     } on ApiException catch (e) {
       failed = true;
       _handleError(e);
@@ -956,7 +1264,10 @@ class AppState extends ChangeNotifier {
       if (!rejected) rethrow;
       if (chunk.length == 1) {
         await store.removeOp(chunk.first.id);
-        lastError = 'En händelse kunde inte sparas och togs bort: ${e.message}';
+        // En äldre server (före API 1.3) känner inte till area_day. Det är inget personalen behöver se.
+        if (chunk.first.type != 'area_day') {
+          lastError = 'En händelse kunde inte sparas och togs bort: ${e.message}';
+        }
       } else {
         for (final op in chunk) {
           await _sendChunk([op]);

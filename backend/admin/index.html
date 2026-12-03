@@ -26,6 +26,7 @@
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="bins" class="active">Karta</button>
         <button role="tab" data-tab="plan">Ordning</button>
+        <button role="tab" data-tab="issues">Ärenden <span id="issue-badge" class="tab-badge" hidden></span></button>
         <button role="tab" data-tab="areas">Leg</button>
         <button role="tab" data-tab="staff">Personal</button>
         <button role="tab" data-tab="log">Logg</button>
@@ -54,8 +55,30 @@
             <button type="button" class="add-btn" data-mode="blasa">
               <span class="sym sym-blasa" aria-hidden="true"></span><span>+ Blås till sopmaskin</span>
             </button>
+            <button type="button" class="add-btn" data-mode="issue">
+              <span class="sym sym-issue" aria-hidden="true">!</span><span>+ Ärende till personalen</span>
+            </button>
           </div>
         </section>
+
+        <!-- Formulär för nytt ärende (admin skickar till dem som har leget idag) -->
+        <form id="issue-form" class="card" hidden>
+          <h2>Nytt ärende</h2>
+          <label>Leg <select name="area_id" required></select></label>
+          <fieldset class="sev-pick">
+            <legend>Hur allvarligt?</legend>
+            <label class="sev-opt lag"><input type="radio" name="severity" value="lag"> Låg</label>
+            <label class="sev-opt medel"><input type="radio" name="severity" value="medel" checked> Medel</label>
+            <label class="sev-opt hog"><input type="radio" name="severity" value="hog"> Hög</label>
+          </fieldset>
+          <label>Kort beskrivning <textarea name="description" required maxlength="500" rows="3" placeholder="t.ex. Krossat glas vid busshållplatsen"></textarea></label>
+          <p id="issue-pos" class="muted small"></p>
+          <p id="issue-recipients" class="small"></p>
+          <div class="row">
+            <button type="submit" class="primary">Skicka ärende</button>
+            <button type="button" id="issue-cancel" class="ghost">Avbryt</button>
+          </div>
+        </form>
 
         <!-- Formulär för korg -->
         <form id="bin-form" class="card" hidden>
@@ -150,6 +173,61 @@
         </section>
       </aside>
       <div id="plan-map" class="map" aria-label="Karta med tömningsordningen"></div>
+    </main>
+
+    <!-- ÄRENDEN -->
+    <main id="tab-issues" class="tab bins-layout" hidden>
+      <aside class="sidebar">
+        <div class="grid3 issue-filters">
+          <label>Visa
+            <select id="issue-status">
+              <option value="oppen">Öppna</option>
+              <option value="avslutad">Avslutade</option>
+              <option value="">Alla</option>
+            </select>
+          </label>
+          <label>Leg <select id="issue-area"></select></label>
+          <label>Nivå
+            <select id="issue-sev">
+              <option value="">Alla</option>
+              <option value="hog">Hög</option>
+              <option value="medel">Medel</option>
+              <option value="lag">Låg</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">Sorterat efter hur allvarligt: hög först, sedan nyast. Listan uppdateras var 30:e sekund.
+          Nytt ärende till personalen gör du i fliken Karta (+ Ärende).</p>
+        <h2 class="list-title">Ärenden <span id="issue-count" class="muted small"></span></h2>
+        <ul id="issue-list" class="list issue-list"></ul>
+
+        <section id="issue-detail" class="card" hidden>
+          <h2 id="issue-title">Ärende</h2>
+          <p id="issue-meta" class="muted small"></p>
+          <p id="issue-desc" class="issue-desc"></p>
+          <div id="issue-photos" class="photos"></div>
+          <p id="issue-closed" class="small"></p>
+          <div class="grid2">
+            <label>Nivå
+              <select id="issue-edit-sev">
+                <option value="hog">Hög</option>
+                <option value="medel">Medel</option>
+                <option value="lag">Låg</option>
+              </select>
+            </label>
+            <label>Leg <select id="issue-edit-area"></select></label>
+          </div>
+          <label id="issue-note-label">Kommentar vid avslut (valfri) <input id="issue-note" maxlength="500"></label>
+          <div class="row">
+            <button type="button" id="issue-save" class="ghost">Spara nivå och leg</button>
+            <button type="button" id="issue-close" class="primary">Avsluta</button>
+            <button type="button" id="issue-reopen" class="ghost">Öppna igen</button>
+            <span class="spacer"></span>
+            <button type="button" id="issue-delete" class="danger">Ta bort</button>
+          </div>
+        </section>
+      </aside>
+      <div id="issue-map" class="map" aria-label="Karta med ärenden"></div>
     </main>
 
     <!-- LEG -->

@@ -17,6 +17,28 @@ const kTaskBlow = Color(0xFF6A1B9A);
 
 Color taskColor(TaskKind k) => k == TaskKind.blasa ? kTaskBlow : kTaskPick;
 
+// Ärenden: nivån visas alltid också med text (HÖG/MEDEL/LÅG) och symbol.
+const kSevHigh = Color(0xFFC62828);
+const kSevMedium = Color(0xFFF2B600);
+const kSevLow = Color(0xFF455A64);
+
+Color severityColor(Severity s) => switch (s) {
+      Severity.hog => kSevHigh,
+      Severity.medel => kSevMedium,
+      Severity.lag => kSevLow,
+    };
+
+Color onSeverityColor(Severity s) => s == Severity.medel ? Colors.black : Colors.white;
+
+IconData severityIcon(Severity s) => switch (s) {
+      Severity.hog => Icons.priority_high,
+      Severity.medel => Icons.report_outlined,
+      Severity.lag => Icons.low_priority,
+    };
+
+/// Symbolen för ett ärende.
+const IconData kIssueIcon = Icons.report;
+
 /// Symbolen för en papperskorg. Används överallt där en korg visas.
 const IconData kBinIcon = Icons.delete;
 
@@ -45,7 +67,7 @@ Color okOn(Brightness b) => b == Brightness.dark ? const Color(0xFF5FD68A) : kOk
 
 /// Hög kontrast, stora tryckytor (minst 64 dp) för handskar och utomhusbruk.
 /// Ytorna är rent vita, grå eller svarta: ingen färgton som bleknar i solljus.
-/// Kräver Flutter 3.35 eller senare (AppBarThemeData/InputDecorationThemeData).
+/// Kräver Flutter 3.44 eller senare (AppBarThemeData/InputDecorationThemeData och flutter_local_notifications).
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final fg = dark ? Colors.white : Colors.black;

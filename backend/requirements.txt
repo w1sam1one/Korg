@@ -8,3 +8,4 @@ alembic>=1.13,<2.0
 tzdata>=2026.5
 # Avkommentera för Postgres:
 # psycopg[binary]>=3.2
+pillow>=12.0,<14.0

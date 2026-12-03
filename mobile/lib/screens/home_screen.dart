@@ -6,11 +6,19 @@ import '../widgets/bin_list.dart';
 import '../widgets/bin_map.dart';
 import '../widgets/bin_widgets.dart';
 import '../widgets/common.dart';
+import '../widgets/issue_widgets.dart';
 import '../widgets/status_widgets.dart';
 import 'area_picker_screen.dart';
 import 'history_screen.dart';
 
 enum HomeMenuAction { switchArea, newRound, history, theme, logout }
+
+/// Flikarna i arbetsvyn.
+abstract final class HomeTab {
+  static const int map = 0;
+  static const int list = 1;
+  static const int issues = 2;
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -22,6 +30,26 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
   late final AppLifecycleListener _lifecycle;
+  ValueNotifier<int?>? _tabRequest;
+
+  /// Visa fliken som någon bett om (t.ex. Ärenden efter ett tryck på en notis).
+  void _onTabRequest() {
+    final t = _tabRequest?.value;
+    if (t == null || !mounted) return;
+    setState(() => _tab = t);
+    _tabRequest!.value = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final req = AppScope.read(context).tabRequest;
+    if (!identical(req, _tabRequest)) {
+      _tabRequest?.removeListener(_onTabRequest);
+      _tabRequest = req..addListener(_onTabRequest);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onTabRequest());
+    }
+  }
 
   @override
   void initState() {
@@ -37,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _tabRequest?.removeListener(_onTabRequest);
     _lifecycle.dispose();
     super.dispose();
   }
@@ -146,7 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: IndexedStack(
               index: _tab,
-              children: const [BinMap(), BinList()],
+              children: const [BinMap(), BinList(), IssueList()],
             ),
           ),
         ],
@@ -178,9 +207,24 @@ class _HomeScreenState extends State<HomeScreen> {
               child: NavigationBar(
                 selectedIndex: _tab,
                 onDestinationSelected: (i) => setState(() => _tab = i),
-                destinations: const [
-                  NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
-                  NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
+                destinations: [
+                  const NavigationDestination(
+                      icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Karta'),
+                  const NavigationDestination(icon: Icon(Icons.checklist), label: 'Lista'),
+                  NavigationDestination(
+                    icon: Badge(
+                      isLabelVisible: s.openIssueCount > 0,
+                      label: Text('${s.openIssueCount}', style: const TextStyle(fontSize: 13)),
+                      child: const Icon(Icons.report_outlined),
+                    ),
+                    selectedIcon: Badge(
+                      isLabelVisible: s.openIssueCount > 0,
+                      label: Text('${s.openIssueCount}', style: const TextStyle(fontSize: 13)),
+                      child: const Icon(Icons.report),
+                    ),
+                    label: 'Ärenden',
+                    tooltip: '${s.openIssueCount} öppna ärenden',
+                  ),
                 ],
               ),
             ),

@@ -6,7 +6,9 @@ import '../config.dart';
 import '../models/models.dart';
 import '../state/app_scope.dart';
 import '../theme.dart';
+import '../screens/issue_screens.dart';
 import 'bin_widgets.dart';
+import 'issue_widgets.dart';
 import 'next_card.dart';
 import 'task_widgets.dart';
 
@@ -95,6 +97,21 @@ class _BinMapState extends State<BinMap> {
           ),
     ];
 
+    // Öppna ärenden som romber. Tryck öppnar ärendet.
+    final issueMarkers = <Marker>[
+      for (final i in s.issues)
+        if (!i.closed)
+          Marker(
+            point: i.point,
+            width: 60,
+            height: 60,
+            child: GestureDetector(
+              onTap: () => openIssue(context, i.clientId),
+              child: IssuePin(issue: i, size: 60),
+            ),
+          ),
+    ];
+
     final markers = <Marker>[
       for (final b in sorted)
         Marker(
@@ -154,6 +171,7 @@ class _BinMapState extends State<BinMap> {
             if (polygons.isNotEmpty) PolygonLayer(polygons: polygons),
             if (taskMarkers.isNotEmpty) MarkerLayer(markers: taskMarkers),
             MarkerLayer(markers: markers),
+            if (issueMarkers.isNotEmpty) MarkerLayer(markers: issueMarkers),
             if (s.myPosition != null)
               MarkerLayer(
                 markers: [

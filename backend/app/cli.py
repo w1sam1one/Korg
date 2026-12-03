@@ -22,7 +22,8 @@ from sqlalchemy import delete, func, select
 
 from .db import SessionLocal
 from .migrate import upgrade_database
-from .models import Area, AreaTask, Bin, Emptying, Staff, TaskCompletion, utcnow
+from .models import Area, AreaTask, Bin, Emptying, Issue, Staff, TaskCompletion, utcnow
+from .photos import delete_file
 from .security import hash_password
 from .seed import seed_demo
 from .services import recompute_last_done, recompute_last_emptied
@@ -69,7 +70,9 @@ def import_csv(path: str) -> None:
 
 
 def purge_log(days: int, dry_run: bool) -> None:
-    """Gallrar tömningsloggen och loggen för ytuppgifter. Loggen visar vem som gjort vad och när – det är
+    """Gallrar tömningsloggen, loggen för ytuppgifter och avslutade ärenden med bilder.
+
+    Loggen visar vem som gjort vad och när, och bilder kan visa personer – det är
     personuppgifter och ska inte sparas längre än verksamheten behöver."""
     if days < 30:
         sys.exit("Ange minst 30 dagar.")
@@ -78,9 +81,18 @@ def purge_log(days: int, dry_run: bool) -> None:
         q = select(func.count()).select_from(Emptying).where(Emptying.emptied_at < cutoff)
         n = db.scalar(q) or 0
         nt = db.scalar(select(func.count()).select_from(TaskCompletion).where(TaskCompletion.done_at < cutoff)) or 0
+        # Avslutade ärenden med bilder. Bilder kan visa personer eller registreringsskyltar.
+        old_issues = db.scalars(select(Issue).where(Issue.status == "avslutad", Issue.closed_at < cutoff)).all()
+        ni = len(old_issues)
         if dry_run:
-            print(f"{n} tömningar och {nt} utförda uppgifter är äldre än {days} dagar (inget raderat, --dry-run).")
+            print(
+                f"{n} tömningar, {nt} utförda uppgifter och {ni} avslutade ärenden är äldre än {days} dagar "
+                "(inget raderat, --dry-run)."
+            )
             return
+        files = [p.filename for i in old_issues for p in i.photos]
+        for i in old_issues:
+            db.delete(i)
         affected = set(db.scalars(select(Emptying.bin_id).where(Emptying.emptied_at < cutoff).distinct()).all())
         db.execute(delete(Emptying).where(Emptying.emptied_at < cutoff))
         # Korgarnas "senast tömd av" räknas om, så att gallrade uppgifter inte ligger kvar där.
@@ -107,8 +119,11 @@ def purge_log(days: int, dry_run: bool) -> None:
         for t in task_orphans:
             db.delete(t)
         db.commit()
+    for f in files:
+        delete_file(f)
     print(
-        f"{n} tömningar och {nt} utförda uppgifter äldre än {days} dagar raderade, "
+        f"{n} tömningar, {nt} utförda uppgifter och {ni} avslutade ärenden (med bilder) "
+        f"äldre än {days} dagar raderade, "
         f"{len(orphans)} arkiverade korgar och {len(task_orphans)} arkiverade uppgifter borttagna."
     )
 
@@ -123,7 +138,7 @@ def main() -> None:
     sub.add_parser("seed-demo")
     i = sub.add_parser("import-csv")
     i.add_argument("path")
-    g = sub.add_parser("purge-log", help="radera tömningar äldre än N dagar")
+    g = sub.add_parser("purge-log", help="radera tömningar, utförda uppgifter och avslutade ärenden äldre än N dagar")
     g.add_argument("--older-than-days", type=int, required=True)
     g.add_argument("--dry-run", action="store_true")
     args = p.parse_args()

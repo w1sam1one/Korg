@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
@@ -8,10 +9,12 @@ import '../models/models.dart';
 /// Lokal lagring:
 ///  - Hive-boxen "kv":    cache för dagens leg, korgar, rutt och inställningar (JSON-strängar)
 ///  - Hive-boxen "queue": händelser som väntar på att skickas (överlever omstart av appen)
+///  - Hive-boxen "photos": ärendebilder som väntar på att laddas upp (uppgifter + bilden i base64)
 ///  - Säker lagring:      inloggningstoken (Keychain / Android Keystore)
 class LocalStore {
   late Box<String> _kv;
   late Box<String> _queue;
+  late Box<String> _photos;
   // ignore: prefer_const_constructors
   final FlutterSecureStorage _secure = FlutterSecureStorage();
 
@@ -19,6 +22,7 @@ class LocalStore {
     await Hive.initFlutter('korgrundan');
     _kv = await Hive.openBox<String>('kv');
     _queue = await Hive.openBox<String>('queue');
+    _photos = await Hive.openBox<String>('photos');
   }
 
   // ---------------------------------------------------------------- nyckel/värde
@@ -75,6 +79,35 @@ class LocalStore {
 
   Future<void> addOp(PendingOp op) => _queue.put(op.id, jsonEncode(op.toJson()));
   Future<void> removeOp(String id) => _queue.delete(id);
+
+  // ---------------------------------------------------------------- bilder som väntar
+  List<PendingPhoto> pendingPhotos() {
+    final list = <PendingPhoto>[];
+    for (final s in _photos.values) {
+      try {
+        list.add(PendingPhoto.fromJson(jsonDecode(s) as Map<String, dynamic>));
+      } catch (_) {
+        // trasig post – hoppa över
+      }
+    }
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  Uint8List? photoData(String id) {
+    final s = _photos.get(id);
+    if (s == null) return null;
+    try {
+      final data = (jsonDecode(s) as Map<String, dynamic>)['data'] as String?;
+      return data == null ? null : base64Decode(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> addPhoto(PendingPhoto p, Uint8List data) =>
+      _photos.put(p.id, jsonEncode({...p.toJson(), 'data': base64Encode(data)}));
+  Future<void> removePhoto(String id) => _photos.delete(id);
 
   /// Det som finns kvar efter utloggning: inställningar, och leg, korgar och ytor
   /// (samma för all personal), så att nästa person kan logga in och arbeta utan server.
