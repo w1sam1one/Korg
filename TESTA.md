@@ -97,6 +97,7 @@ Kräver Flutter 3.35 eller senare (`flutter --version`) och en emulator i Androi
 cd korgrundan/mobile
 ./setup.sh --allow-http          # skapar android/ios, kör analys + tester
 flutter run --dart-define=API_URL=http://10.0.2.2:8000
+./bygg_apk.sh                    # test-APK med appikonen (kör även efter git pull)
 ```
 
 > `flutter analyze` och `flutter test` ska vara gröna innan du går vidare. Själva APK-bygget
@@ -108,7 +109,7 @@ Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Br
 | Gör | Förväntat |
 |---|---|
 | Appens ikon på hemskärmen | Blå ikon med vit korg och grön bock, och namnet **Korgrundan** |
-| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.4.0) längst ner |
+| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.4.1) längst ner |
 | Logga in som `anna` | "Välj leg för idag", **Centrum Nord** överst |
 | Välj **Centrum Syd** (vikariat) | Bara Centrum Syds korgar på kartan. Under appfältet en förloppsrad och texten "0 av … tömda" |
 | Meny → Byt leg | Leget du har valt har brickan **VALT NU** |

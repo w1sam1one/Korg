@@ -46,6 +46,8 @@ jobs:
       # Flutter 3.50 märker package:flutter/material.dart som föråldrad (info) – se CLAUDE.md.
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - name: Tester för kontrollen av appikonen
+        run: python3 -m unittest discover -s tool -p 'test_*.py'
 
   # Bygger ett test-APK (debug) som går att ladda ner under "Artifacts" på körningens sida.
   # Det är INTE ett skarpt bygge: det tillåter http och serveradressen går att ändra vid
@@ -73,12 +75,15 @@ jobs:
           python3 tool/patch_platforms.py --allow-http
           flutter pub get
           dart run flutter_launcher_icons
+          python3 tool/check_app_icon.py
       # Bygget laddar ner Gradle-plugin och Android NDK (cirka 700 MB) varje gång. Nedladdningen
       # bryts ibland, så ett misslyckat bygge provas en gång till innan jobbet fäller.
       - name: Bygg debug-APK
         run: |
           build() { flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000; }
           build || { echo "Bygget misslyckades, provar en gång till"; sleep 20; build; }
+      - name: Kontrollera att APK:n har Korgrundans ikon (inte Flutters)
+        run: python3 tool/check_app_icon.py --apk build/app/outputs/flutter-apk/app-debug.apk
       - uses: actions/upload-artifact@v7
         with:
           name: korgrundan-debug-apk
