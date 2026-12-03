@@ -8,17 +8,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import changes as _changes  # noqa: F401  (registrerar ändringsräknaren)
 from .config import settings
 from .db import SessionLocal
 from .migrate import upgrade_database
-from .routers import areas, auth, bins, emptyings, route, staff, tasks
+from .routers import areas, auth, bins, changes, emptyings, route, staff, tasks
 from .seed import seed_demo
 
 log = logging.getLogger("korgrundan")
 ADMIN_DIR = Path(__file__).resolve().parent.parent / "admin"
 
 # Höjs när API:t ändras på ett sätt som appen behöver känna till.
-API_VERSION = "1.2"
+API_VERSION = "1.3"
 
 
 @asynccontextmanager
@@ -96,7 +97,16 @@ async def security_and_version(request: Request, call_next):
     return response
 
 
-for r in (auth.router, areas.router, bins.router, staff.router, emptyings.router, route.router, tasks.router):
+for r in (
+    auth.router,
+    areas.router,
+    bins.router,
+    staff.router,
+    emptyings.router,
+    route.router,
+    tasks.router,
+    changes.router,
+):
     app.include_router(r)
 
 
