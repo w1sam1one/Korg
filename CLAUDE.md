@@ -34,8 +34,10 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
   Appen frågar var 15:e sekund och hämtar alla leg bara när räknaren ändrats. Utloggning behåller leg, korgar
   och ytor i telefonen. `ALLOW_SERVER_CHANGE` är nu `false` som standard, och CI-jobbet `apk` bygger in
   repo-variabeln `API_URL` (saknas den blir det ett emulatorbygge med ändringsbar adress). Backend **68 tester**,
-  appen **60 tester** (Flutter 3.50.1). Se avsnittet om 1.5.0 i UTVECKLING.md. **Inte provat** i emulator, på
-  telefon eller mot en riktig server från appen; push-notiser när appen är stängd finns inte (kräver Firebase).
+  appen **60 tester** (Flutter 3.50.1). Appens kod är också körd mot en riktig lokal backend med ett tillfälligt
+  test (alla leg hämtas, admin döper om en korg och appen ser det, offline-inloggning, tömning och synk). Se
+  avsnittet om 1.5.0 i UTVECKLING.md. **Inte provat** i emulator eller på telefon. Push-notiser när appen är
+  stängd finns inte (kräver Firebase). `bygg_apk.sh <adress>` bygger in adressen utan serverinställning.
 - **Version 1.4.1 (2026-12-03): appikonen i egna byggen.** Wisam installerade ett APK och såg Flutters
   ikon. CI:s APK från main har logon (loggen visar att `flutter_launcher_icons` körs), men ett eget bygge
   med `flutter build apk` från en `android/` som skapades före 1.4.0 behåller Flutters ikon utan fel.
