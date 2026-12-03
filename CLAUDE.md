@@ -43,6 +43,13 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
   den riktiga backend-servern lokalt. **Inte verifierat:** kamera, notiser och bakgrundskoll på riktig
   telefon, APK med de nya pluginen (CI-jobbet `apk` bygger det), och iOS. En liten telefon (360 dp, 1,3)
   med kartfliken ger ett överflöd i flutter_maps attributionsruta (fanns före 1.5.0, inte appens kod).
+- **Version 1.4.1 (2026-12-03): appikonen i egna byggen.** Wisam installerade ett APK och såg Flutters
+  ikon. CI:s APK från main har logon (loggen visar att `flutter_launcher_icons` körs), men ett eget bygge
+  med `flutter build apk` från en `android/` som skapades före 1.4.0 behåller Flutters ikon utan fel.
+  Nu finns `mobile/bygg_apk.sh` (lägger in ikonen och bygger) och `tool/check_app_icon.py`, som fäller
+  `setup.sh`, `bygg_apk.sh` och CI-jobbet `apk` om ikonen är Flutters, också inne i det byggda APK:t.
+  Kontrollen är provad mot en färsk `flutter create` (fäller) och efter `flutter_launcher_icons` (godkänd).
+  Ingen ändring i appens kod utom versionsnumret. Ikonen på en riktig hemskärm är inte sedd av Claude.
 - **Version 1.4.0 (2026-12-01): nytt utseende och logo.** Wisam valde logo A: en vit korg med grön bock på
   blå botten (ingen kommunlogga). Den är appikon på Android och iOS (`flutter_launcher_icons`, körs av
   `setup.sh` och CI-jobbet `apk`) och visas på inloggningen tillsammans med versionsnumret. Nästa korg är ett

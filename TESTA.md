@@ -102,6 +102,7 @@ Kräver Flutter 3.44 eller senare (`flutter --version`) och en emulator i Androi
 cd korgrundan/mobile
 ./setup.sh --allow-http          # skapar android/ios, kör analys + tester
 flutter run --dart-define=API_URL=http://10.0.2.2:8000
+./bygg_apk.sh                    # test-APK med appikonen (kör även efter git pull)
 ```
 
 > `flutter analyze` och `flutter test` ska vara gröna innan du går vidare. Själva APK-bygget
