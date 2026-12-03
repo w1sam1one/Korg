@@ -121,7 +121,7 @@ flutter run --dart-define=API_URL=http://10.0.2.2:8000 --dart-define=ALLOW_SERVE
 ```
 
 `setup.sh` skapar `android/` och `ios/` och lägger sedan in internet-, plats- och notisbehörighet,
-`minSdk 23` (krävs av säker lagring), desugaring i Android-bygget (krävs av notiserna), iOS-texterna för
+`minSdk 23` (krävs av säker lagring), `compileSdk` minst 37 och desugaring i Android-bygget (krävs av notiserna), iOS-texterna för
 plats, kamera och bilder, notisraden i `AppDelegate.swift`, appens namn och appikonen
 (logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`).
 

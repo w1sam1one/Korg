@@ -31,6 +31,8 @@ CAMERA_TEXT = "Kameran används för att ta bilder till ärenden. Fotografera in
 PHOTOS_TEXT = "Bilder används bara till ärenden som du själv väljer att rapportera."
 # flutter_local_notifications kräver "desugaring" i Android-bygget.
 DESUGAR_LIB = "com.android.tools:desugar_jdk_libs:2.1.4"
+# Lägsta compileSdk: flutter_local_notifications och androidx.core 1.19 kräver 37.
+MIN_COMPILE_SDK = 37
 
 
 def patch_manifest(path: Path, allow_http: bool) -> list[str]:
@@ -72,6 +74,37 @@ def patch_gradle(android_dir: Path) -> list[str]:
             p.write_text(new, encoding="utf-8")
             return [f"{name}: minSdk >= 23"]
         print(f"  OBS: hittade inte minSdk i {p} – kontrollera att den är minst 23.")
+    return []
+
+
+def patch_compile_sdk(android_dir: Path) -> list[str]:
+    """flutter_local_notifications och androidx.core 1.19 kräver compileSdk 37 eller senare.
+
+    Bara compileSdk höjs (vilka API:er som går att bygga mot). targetSdk och minSdk är oförändrade.
+    """
+    for name in ("build.gradle.kts", "build.gradle"):
+        p = android_dir / "app" / name
+        if not p.exists():
+            continue
+        s = p.read_text(encoding="utf-8")
+        if f"flutter.compileSdkVersion, {MIN_COMPILE_SDK})" in s:
+            return []
+        if name.endswith(".kts"):
+            new = re.sub(
+                r"compileSdk\s*=\s*flutter\.compileSdkVersion",
+                f"compileSdk = maxOf(flutter.compileSdkVersion, {MIN_COMPILE_SDK})",
+                s,
+            )
+        else:
+            new = re.sub(
+                r"compileSdk(Version)?\s*=?\s*flutter\.compileSdkVersion",
+                f"compileSdkVersion Math.max(flutter.compileSdkVersion, {MIN_COMPILE_SDK})",
+                s,
+            )
+        if new != s:
+            p.write_text(new, encoding="utf-8")
+            return [f"{name}: compileSdk >= {MIN_COMPILE_SDK}"]
+        print(f"  OBS: hittade inte compileSdk i {p} – kontrollera att den är minst {MIN_COMPILE_SDK}.")
     return []
 
 
@@ -158,6 +191,7 @@ def main() -> None:
         android = (
             patch_manifest(manifest, args.allow_http)
             + patch_gradle(root / "android")
+            + patch_compile_sdk(root / "android")
             + patch_desugaring(root / "android")
         )
         print("Android:", android or "redan klart")
