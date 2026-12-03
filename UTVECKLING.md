@@ -92,6 +92,9 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
   och kör `dart run flutter_launcher_icons`. `setup.sh` och CI-jobbet `apk` kör det kommandot efter
   `flutter create`, eftersom `android/` och `ios/` inte ligger i git. Inställningarna står i `pubspec.yaml`.
   Kommandot kräver att både `android/` och `ios/` finns (därför skapar CI-jobbet `apk` båda).
+  `tool/check_app_icon.py` fäller `setup.sh`, `bygg_apk.sh` och CI-jobbet `apk` om ikonen fortfarande är
+  Flutters (den kollar den adaptiva ikonen och att ikonens hörn har logons blå färg, även inne i APK:n).
+  Testerna för kontrollen ligger i `tool/test_check_app_icon.py` och körs i CI-jobbet `mobile`.
 
 ## Bakgrundsuppdatering, alla leg offline och inloggning utan server (sedan 1.5.0)
 

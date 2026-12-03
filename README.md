@@ -110,6 +110,7 @@ cd mobile
 ./setup.sh                 # flutter create + behörigheter + appikon + pub get + analyze + test
 # eller för test mot http:// i lokalt nät:
 ./setup.sh --allow-http
+./bygg_apk.sh http://192.168.1.50:8000   # test-APK med appikonen, se nedan
 flutter run --dart-define=API_URL=http://192.168.1.50:8000
 
 # Skarpt bygge: adressen byggs in och kan inte ändras i appen (standard sedan 1.5.0)
@@ -139,6 +140,11 @@ täckning. **Inloggning utan server:** den som har loggat in med kontakt på tel
 i säker lagring, och spärrar efter 5 fel lösenord i rad. Tömningarna köas, och appen loggar in mot
 servern i bakgrunden när den når den. Har lösenordet bytts eller kontot stängts av får personen
 logga in igen, och kön ligger kvar tills dess.
+
+**Appikonen:** `android/` och `ios/` ligger inte i git. En `android/` som skapades före 1.4.0 har
+Flutters standardikon, och `flutter build apk` byter inte ut den. Bygg därför test-APK:n med
+`./bygg_apk.sh` (lägger in ikonen och kontrollerar den i APK:n med `tool/check_app_icon.py`), eller
+kör `./setup.sh` igen efter `git pull` innan du bygger själv.
 
 **Flöde i appen**
 

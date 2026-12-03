@@ -1,7 +1,7 @@
 name: korgrundan
 description: Korgrundan – vilka papperskorgar som hör till ett leg, var de står och i vilken ordning de ska tömmas.
 publish_to: 'none'
-version: 1.5.0+7  # håll i takt med AppConfig.appVersion i lib/config.dart
+version: 1.5.0+8  # håll i takt med AppConfig.appVersion i lib/config.dart
 
 environment:
   sdk: '>=3.6.0 <4.0.0'

@@ -10,6 +10,7 @@ flutter create --org se.korgrundan --project-name korgrundan --platforms=android
 python3 tool/patch_platforms.py "$@"
 flutter pub get
 dart run flutter_launcher_icons   # appikonen (logon) för Android och iOS, se pubspec.yaml
+python3 tool/check_app_icon.py    # fäller om ikonen fortfarande är Flutters
 dart format lib test
 
 analyze_ok=1
@@ -27,3 +28,5 @@ fi
 echo
 echo "Starta mot din server med t.ex.:"
 echo "  flutter run --dart-define=API_URL=http://192.168.1.50:8000"
+echo "Bygg ett test-APK (med appikonen) med:"
+echo "  ./bygg_apk.sh http://192.168.1.50:8000"

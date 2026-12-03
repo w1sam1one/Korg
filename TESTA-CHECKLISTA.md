@@ -9,14 +9,14 @@ Telefonen och datorn ska vara på samma nät. `192.168.1.50` nedan = datorns IP.
 ## A. Bygga och installera på Android
 
 - [ ] `cd mobile && ./setup.sh --allow-http` går igenom (analys och tester gröna)
-- [ ] `flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000` bygger utan fel
+- [ ] `./bygg_apk.sh` bygger utan fel och skriver "OK: appikonen är Korgrundans logo"
       (första riktiga Gradle-bygget, skriv upp felmeddelandet om det stannar)
 - [ ] Appens ikon (blå med vit korg och grön bock) och namnet **Korgrundan** syns bland apparna
-- [ ] Appen startar i emulatorn och visar inloggningen med logon och versionsnumret 1.4.0
+- [ ] Appen startar i emulatorn och visar inloggningen med logon och versionsnumret 1.4.1
 - [ ] Hela tabellen i TESTA.md avsnitt 5 (logga in, välj leg, admins ordning, ytor, TÖMD, KLAR, ÅNGRA, Lista,
       FULL syns i admin, menyn, största textstorlek, TalkBack)
-- [ ] Bygg för riktig telefon: `flutter build apk --debug --dart-define=API_URL=http://192.168.1.50:8000`
-      och installera `build/app/outputs/flutter-apk/app-debug.apk`
+- [ ] Bygg för riktig telefon: `./bygg_apk.sh http://192.168.1.50:8000` (bygg inte med bara
+      `flutter build apk`: en gammal `android/` ger då Flutters ikon). Avinstallera en äldre Korgrundan och installera `build/app/outputs/flutter-apk/app-debug.apk`
 - [ ] Platsfrågan visas första gången, och kartan visar din position
 - [ ] Kartan laddar (kartrutor syns, inte grå yta)
 
