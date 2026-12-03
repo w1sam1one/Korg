@@ -12,7 +12,7 @@ Telefonen och datorn ska vara på samma nät. `192.168.1.50` nedan = datorns IP.
 - [ ] `./bygg_apk.sh` bygger utan fel och skriver "OK: appikonen är Korgrundans logo"
       (första riktiga Gradle-bygget, skriv upp felmeddelandet om det stannar)
 - [ ] Appens ikon (blå med vit korg och grön bock) och namnet **Korgrundan** syns bland apparna
-- [ ] Appen startar i emulatorn och visar inloggningen med logon och versionsnumret 1.5.0
+- [ ] Appen startar i emulatorn och visar inloggningen med logon och versionsnumret 1.6.0
 - [ ] Hela tabellen i TESTA.md avsnitt 5 (logga in, välj leg, admins ordning, ytor, TÖMD, KLAR, ÅNGRA, Lista,
       FULL syns i admin, menyn, största textstorlek, TalkBack)
 - [ ] Bygg för riktig telefon: `./bygg_apk.sh http://192.168.1.50:8000` (bygg inte med bara

@@ -42,10 +42,19 @@ class LocalStore {
 
   Future<void> setJson(String key, Object? value) => _kv.put(key, jsonEncode(value));
 
+  /// Alla nycklar i cachen (för att städa bort leg som inte finns längre).
+  Iterable<String> get keys => _kv.keys.cast<String>();
+
   // ---------------------------------------------------------------- token
   Future<String?> readToken() => _secure.read(key: 'token');
   Future<void> writeToken(String token) => _secure.write(key: 'token', value: token);
   Future<void> deleteToken() => _secure.delete(key: 'token');
+
+  // ---------------------------------------------------------------- offline-inloggning
+  /// Uppgifterna för inloggning utan server (saltade lösenordshashar, se OfflineLogin).
+  /// Ligger i säker lagring och finns kvar efter utloggning.
+  Future<String?> readOfflineLogins() => _secure.read(key: 'offline_logins');
+  Future<void> writeOfflineLogins(String json) => _secure.write(key: 'offline_logins', value: json);
 
   // ---------------------------------------------------------------- kö
   List<PendingOp> pendingOps() {
@@ -100,13 +109,23 @@ class LocalStore {
       _photos.put(p.id, jsonEncode({...p.toJson(), 'data': base64Encode(data)}));
   Future<void> removePhoto(String id) => _photos.delete(id);
 
-  /// Rensar cache men behåller kön och bilderna, så att osynkade tömningar och ärenden
-  /// inte går förlorade vid utloggning.
+  /// Det som finns kvar efter utloggning: inställningar, och leg, korgar och ytor
+  /// (samma för all personal), så att nästa person kan logga in och arbeta utan server.
+  /// Personens egna uppgifter (vem, dagens leg, runda, ångra) rensas.
+  static bool keepOnLogout(String key) =>
+      key == 'server_url' ||
+      key == 'theme_mode' ||
+      key == 'areas' ||
+      key == 'rev' ||
+      RegExp(r'^(bins|tasks)_\d+$').hasMatch(key);
+
+  /// Rensar personens uppgifter men behåller kön, så att osynkade tömningar inte går
+  /// förlorade vid utloggning, och det som [keepOnLogout] behåller.
   Future<void> clearSession() async {
     final keep = <String, String>{};
-    for (final k in ['server_url', 'theme_mode']) {
+    for (final k in keys) {
       final v = _kv.get(k);
-      if (v != null) keep[k] = v;
+      if (v != null && keepOnLogout(k)) keep[k] = v;
     }
     await _kv.clear();
     await _kv.putAll(keep);

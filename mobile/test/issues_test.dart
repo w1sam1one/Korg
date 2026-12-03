@@ -175,7 +175,7 @@ void main() {
   test('avsluta offline med kommentar och bild: avslutet och bilden når servern i rätt ordning', () async {
     final (state, server, store) = await start();
     final admin = server.addAdminIssue('Spola trappan');
-    await state.refreshBins();
+    await state.refreshIssues();
     final issue = state.issueByClientId(admin['client_id'] as String)!;
 
     server.mode = 'offline';
@@ -197,7 +197,7 @@ void main() {
   test('avslut av ett ärende som admin tagit bort ger ett fel och fastnar inte i kön', () async {
     final (state, server, store) = await start();
     final admin = server.addAdminIssue('Tas bort');
-    await state.refreshBins();
+    await state.refreshIssues();
     final issue = state.issueByClientId(admin['client_id'] as String)!;
     server.issues.clear();
     await state.closeIssue(issue, photo: jpeg);
@@ -208,27 +208,37 @@ void main() {
     expect(state.lastError, isNotNull);
   });
 
+  test('ett ärende från admin kommer med vanliga synken, även när leg och korgar inte ändrats', () async {
+    final alerts = FakeAlerts();
+    final (state, server, _) = await start(alerts: alerts, snapshot: true);
+    await state.syncNow();
+    server.addAdminIssue('Krossat glas');
+    await state.syncNow(); // ändringsräknaren är densamma: ingen ögonblicksbild hämtas
+    expect(state.issues.map((i) => i.description), ['Krossat glas']);
+    expect(alerts.shown, hasLength(1));
+  });
+
   test('notis om nya ärenden från admin, en gång per ärende, aldrig om egna', () async {
     final alerts = FakeAlerts();
     final (state, server, _) = await start(alerts: alerts);
     expect(alerts.shown, isEmpty);
 
     server.addAdminIssue('Glas vid busshållplatsen');
-    await state.refreshBins();
+    await state.refreshIssues();
     expect(alerts.shown, hasLength(1));
     expect(alerts.shown.single.single.description, 'Glas vid busshållplatsen');
 
-    await state.refreshBins();
+    await state.refreshIssues();
     expect(alerts.shown, hasLength(1), reason: 'samma ärende ger ingen ny notis');
 
     await state.createIssue(position: pos, severity: Severity.medel, description: 'Eget');
     await settle(state);
-    await state.refreshBins();
+    await state.refreshIssues();
     expect(alerts.shown, hasLength(1), reason: 'egna ärenden ger ingen notis');
 
     server.addAdminIssue('Två');
     server.addAdminIssue('Tre');
-    await state.refreshBins();
+    await state.refreshIssues();
     expect(alerts.shown.last.map((i) => i.description), unorderedEquals(['Två', 'Tre']));
 
     // Bakgrunden (Android) vet vilket leg och vilka ärenden som redan visats.
@@ -287,7 +297,7 @@ void main() {
     final closed = server.addAdminIssue('klar', severity: 'hog');
     closed['status'] = 'avslutad';
     closed['closed_at'] = DateTime.now().toUtc().toIso8601String();
-    await state.refreshBins();
+    await state.refreshIssues();
     expect(state.orderedIssues.map((i) => i.description), ['hög', 'medel', 'låg', 'klar']);
     expect(state.openIssueCount, 3);
   });
@@ -296,7 +306,7 @@ void main() {
     final alerts = FakeAlerts();
     final (state, server, store) = await start(alerts: alerts);
     server.addAdminIssue('Till Anna');
-    await state.refreshBins();
+    await state.refreshIssues();
     expect(store.getJson('seen_issues'), isNotEmpty);
     server.staffId = 3;
     await state.login('http://test', 'bertil', 'hemligt');
@@ -308,7 +318,7 @@ void main() {
   testWidgets('fliken Ärenden: nivå i text, från admin, ej skickat och räknare i fliken', (tester) async {
     final (state, server, _) = (await tester.runAsync(start))!;
     server.addAdminIssue('Glas vid hållplatsen', severity: 'hog');
-    await tester.runAsync(state.refreshBins);
+    await tester.runAsync(state.refreshIssues);
     server.mode = 'offline';
     await tester.runAsync(() => state.createIssue(position: pos, severity: Severity.lag, description: 'Klotter'));
     await tester.runAsync(() => settle(state));
@@ -371,7 +381,7 @@ void main() {
   testWidgets('detaljer: AVSLUTAT leder till avslut med valfri kommentar', (tester) async {
     final (state, server, _) = (await tester.runAsync(start))!;
     final admin = server.addAdminIssue('Spola trappan');
-    await tester.runAsync(state.refreshBins);
+    await tester.runAsync(state.refreshIssues);
     final cid = admin['client_id'] as String;
 
     await tester.pumpWidget(root(state, IssueDetailScreen(clientId: cid)));
@@ -406,7 +416,7 @@ void main() {
 
     final (state, server, _) = (await tester.runAsync(start))!;
     final admin = server.addAdminIssue('En ganska lång beskrivning av ett ärende som måste få plats på skärmen');
-    await tester.runAsync(state.refreshBins);
+    await tester.runAsync(state.refreshIssues);
     state.myPosition = pos;
     for (final b in Brightness.values) {
       Future<void> show(Widget w, {bool scaffold = true}) async {

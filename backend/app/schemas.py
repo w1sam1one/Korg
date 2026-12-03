@@ -364,4 +364,20 @@ class RouteOut(BaseModel):
     warnings: list[str]
 
 
+# ---------- Ändringar och ögonblicksbild (ny i API 1.3) ----------
+class ChangesOut(BaseModel):
+    """Ändringsräknaren. Ökar när leg, korgar eller ytor ändras."""
+
+    rev: int
+
+
+class SnapshotOut(BaseModel):
+    """Allt appen behöver för att arbeta offline i vilket leg som helst."""
+
+    rev: int
+    areas: list[AreaOut]
+    bins: list[BinOut]
+    tasks: list[TaskOut]
+
+
 SyncOut.model_rebuild()

@@ -168,6 +168,19 @@ class ApiClient {
     return list.map((e) => AreaTask.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  /// Ändringsräknaren (API 1.3). Ökar när admin ändrar leg, korgar eller ytor,
+  /// eller när någon tömmer. Äldre servrar svarar 404.
+  Future<int> changes() async {
+    final j = await _send('GET', '/api/changes') as Map<String, dynamic>;
+    return j['rev'] as int;
+  }
+
+  /// Alla leg med korgar och ytor (API 1.3), för att kunna arbeta offline i vilket leg som helst.
+  Future<Snapshot> snapshot() async {
+    final j = await _send('GET', '/api/snapshot', timeout: const Duration(seconds: 30)) as Map<String, dynamic>;
+    return Snapshot.fromJson(j);
+  }
+
   /// Skickar köade händelser. Returnerar resultat per händelse.
   Future<List<Map<String, dynamic>>> sync(List<Map<String, dynamic>> ops) async {
     final j = await _send('POST', '/api/sync', body: {'ops': ops}, timeout: const Duration(seconds: 20))

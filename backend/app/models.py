@@ -245,6 +245,17 @@ class TaskCompletion(Base):
         return self.staff.name if self.staff else None
 
 
+class SyncState(Base):
+    """En enda rad (id 1) med en ändringsräknare. Den ökas i samma transaktion som varje
+    ändring av leg, korgar eller ytor (se app/changes.py). Appen frågar efter räknaren
+    och hämtar allt bara när den har ändrats."""
+
+    __tablename__ = "sync_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rev: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Issue(Base):
     """Ärende – något personalen hittat ute (eller som admin vill ha åtgärdat) på en plats i ett leg.
 

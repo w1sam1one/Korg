@@ -28,21 +28,31 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 
 ## Status – vad som är verifierat och inte (senast 2026-12-03)
 
-- **Version 1.5.0 (2026-12-03): ärenden.** Personal skapar ett ärende med bild (högst 3), nivå LÅG/MEDEL/HÖG
+- **Version 1.6.0 (2026-12-03): ärenden.** Personal skapar ett ärende med bild (högst 3), nivå LÅG/MEDEL/HÖG
   och valfri text, och kan markera det AVSLUTAT med valfri bild och text. Admin ser alla ärenden i fliken
   **Ärenden** i admin-webben (öppna först, sedan nivå) och skapar egna med en prick på kartan och en
   beskrivning till ett leg. Appen visar dem i en tredje flik (Karta – Lista – Ärenden). Wisam valde notiser
-  **utan Firebase**: appen frågar servern var 30:e sekund när den är öppen och ungefär var 15:e minut i
+  **utan Firebase**: appen frågar servern vid varje synk (var 15:e sekund) när den är öppen och ungefär var 15:e minut i
   bakgrunden på Android (WorkManager), och visar en lokal notis. Appen skickar dagens leg till servern
   (`area_day`), så admin ser vem som får ärendet. Allt går via offline-kön (`issue_create`, `issue_close`);
   bilderna laddas upp efteråt (`PUT /api/issues/{id}/photos/{id}`). Servern kodar om bilderna med Pillow
   (tar bort EXIF/GPS, högst 6 MB, bara JPEG/PNG) och sparar dem i `DATA_DIR/issue_photos` (ta med i
-  säkerhetskopian). `purge-log` gallrar också avslutade ärenden och deras bilder. Migrering 0004, API 1.3.
-  Backend **81 tester**, appen **66 tester** (Flutter 3.50.1). Admin-fliken är provad i Chromium mot en
+  säkerhetskopian). `purge-log` gallrar också avslutade ärenden och deras bilder. Ärendena hämtas vid varje synk (`refreshIssues`), utanför ändringsräknaren. Migrering 0005, API 1.4.
+  Backend **87 tester**, appen **77 tester** (Flutter 3.50.1). Admin-fliken är provad i Chromium mot en
   lokal server (skapa, lista, bild, avsluta, inga CSP-fel). Appens synk av ärenden och bilder är körd mot
   den riktiga backend-servern lokalt. **Inte verifierat:** kamera, notiser och bakgrundskoll på riktig
   telefon, APK med de nya pluginen (CI-jobbet `apk` bygger det), och iOS. En liten telefon (360 dp, 1,3)
-  med kartfliken ger ett överflöd i flutter_maps attributionsruta (fanns före 1.5.0, inte appens kod).
+  med kartfliken ger ett överflöd i flutter_maps attributionsruta (fanns före 1.6.0, inte appens kod).
+- **Version 1.5.0 (2026-12-03): bakgrundsuppdatering, alla leg offline, inloggning utan server och inbyggd
+  serveradress.** Wisam valde offline-inloggning med lösenord (saltad PBKDF2-hash i säker lagring, 7 dagar,
+  spärr efter 5 fel). Servern har API 1.3: `/api/changes` och `/api/snapshot` (migrering 0004, `app/changes.py`).
+  Appen frågar var 15:e sekund och hämtar alla leg bara när räknaren ändrats. Utloggning behåller leg, korgar
+  och ytor i telefonen. `ALLOW_SERVER_CHANGE` är nu `false` som standard, och CI-jobbet `apk` bygger in
+  repo-variabeln `API_URL` (saknas den blir det ett emulatorbygge med ändringsbar adress). Backend **68 tester**,
+  appen **60 tester** (Flutter 3.50.1). Appens kod är också körd mot en riktig lokal backend med ett tillfälligt
+  test (alla leg hämtas, admin döper om en korg och appen ser det, offline-inloggning, tömning och synk). Se
+  avsnittet om 1.5.0 i UTVECKLING.md. **Inte provat** i emulator eller på telefon. Push-notiser när appen är
+  stängd finns inte (kräver Firebase). `bygg_apk.sh <adress>` bygger in adressen utan serverinställning.
 - **Version 1.4.1 (2026-12-03): appikonen i egna byggen.** Wisam installerade ett APK och såg Flutters
   ikon. CI:s APK från main har logon (loggen visar att `flutter_launcher_icons` körs), men ett eget bygge
   med `flutter build apk` från en `android/` som skapades före 1.4.0 behåller Flutters ikon utan fel.

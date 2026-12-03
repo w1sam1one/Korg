@@ -78,9 +78,21 @@ jobs:
           python3 tool/check_app_icon.py
       # Bygget laddar ner Gradle-plugin och Android NDK (cirka 700 MB) varje gång. Nedladdningen
       # bryts ibland, så ett misslyckat bygge provas en gång till innan jobbet fäller.
+      # Serveradressen byggs in i appen, så att personalen aldrig behöver ställa in den.
+      # Den hämtas från repo-variabeln API_URL (Settings → Secrets and variables → Actions →
+      # Variables). Saknas den byggs ett testbygge för Android-emulatorn (10.0.2.2) där
+      # adressen kan ändras på inloggningsskärmen.
       - name: Bygg debug-APK
+        env:
+          API_URL: ${{ vars.API_URL }}
         run: |
-          build() { flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000; }
+          if [ -n "$API_URL" ]; then
+            defines=(--dart-define=API_URL="$API_URL" --dart-define=ALLOW_SERVER_CHANGE=false)
+          else
+            echo "::warning::Repo-variabeln API_URL saknas: bygger för emulatorn (10.0.2.2) med ändringsbar adress."
+            defines=(--dart-define=API_URL=http://10.0.2.2:8000 --dart-define=ALLOW_SERVER_CHANGE=true)
+          fi
+          build() { flutter build apk --debug "${defines[@]}"; }
           build || { echo "Bygget misslyckades, provar en gång till"; sleep 20; build; }
       - name: Kontrollera att APK:n har Korgrundans ikon (inte Flutters)
         run: python3 tool/check_app_icon.py --apk build/app/outputs/flutter-apk/app-debug.apk

@@ -114,7 +114,7 @@ Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Br
 | Gör | Förväntat |
 |---|---|
 | Appens ikon på hemskärmen | Blå ikon med vit korg och grön bock, och namnet **Korgrundan** |
-| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.5.0) längst ner |
+| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.6.0) längst ner |
 | Efter inloggningen (Android 13+) | Telefonen frågar om appen får visa notiser → Tillåt |
 | Logga in som `anna` | "Välj leg för idag", **Centrum Nord** överst |
 | Välj **Centrum Syd** (vikariat) | Bara Centrum Syds korgar på kartan. Under appfältet en förloppsrad och texten "0 av … tömda" |

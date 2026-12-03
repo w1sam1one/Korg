@@ -11,7 +11,7 @@ korgrundan/
 │   ├── admin/        Admin-webben (vanlig HTML/JS, Leaflet ingår lokalt)
 │   ├── migrations/   Databasmigreringar (Alembic), körs automatiskt vid start
 │   ├── scripts/      smoke_test.py – kontrollerar en körande server
-│   └── tests/        pytest (81 tester)
+│   └── tests/        pytest (87 tester)
 ├── mobile/           Flutter-appen (iOS + Android)
 ├── osrm/             Skript + compose för egen OSRM-server på Proxmox
 ├── .github/          CI (tester, lint, säkerhetsregler) + Dependabot
@@ -103,7 +103,7 @@ helt räknar appen själv. Linjen ritas då prickad och en remsa förklarar varf
 
 ## 3. Flutter-appen
 
-Kräver Flutter 3.44 eller senare (notispaketet `flutter_local_notifications` kräver det sedan 1.5.0).
+Kräver Flutter 3.44 eller senare (notispaketet `flutter_local_notifications` kräver det sedan 1.6.0).
 
 ```bash
 cd mobile
@@ -113,18 +113,34 @@ cd mobile
 ./bygg_apk.sh http://192.168.1.50:8000   # test-APK med appikonen, se nedan
 flutter run --dart-define=API_URL=http://192.168.1.50:8000
 
-# Skarpt bygge: låst serveradress (ingen kan peka appen mot en falsk server)
-flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se \
-  --dart-define=ALLOW_SERVER_CHANGE=false
+# Skarpt bygge: adressen byggs in och kan inte ändras i appen (standard sedan 1.5.0)
+flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se
+
+# Testbygge där adressen kan ändras på inloggningsskärmen
+flutter run --dart-define=API_URL=http://10.0.2.2:8000 --dart-define=ALLOW_SERVER_CHANGE=true
 ```
 
 `setup.sh` skapar `android/` och `ios/` och lägger sedan in internet-, plats- och notisbehörighet,
 `minSdk 23` (krävs av säker lagring), desugaring i Android-bygget (krävs av notiserna), iOS-texterna för
 plats, kamera och bilder, notisraden i `AppDelegate.swift`, appens namn och appikonen
-(logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`). I testbyggen kan
-serveradressen ändras under *Serverinställning* på inloggningsskärmen. I skarpa byggen tas
-fältet bort med `ALLOW_SERVER_CHANGE=false`. Appen använder då alltid `API_URL` från bygget och
-struntar i en adress som sparats av ett tidigare testbygge.
+(logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`).
+
+**Serveradressen** byggs in med `API_URL`, så personalen behöver aldrig ställa in något. Sedan 1.5.0
+är fältet *Serverinställning* borta som standard och appen struntar i en adress som sparats av ett
+tidigare testbygge. Bara testbyggen med `ALLOW_SERVER_CHANGE=true` visar fältet. CI-jobbet `apk`
+hämtar adressen från repo-variabeln `API_URL` (GitHub: Settings → Secrets and variables → Actions →
+Variables). Saknas variabeln byggs ett testbygge för emulatorn. Använd `https://` i skarp drift,
+annars går lösenorden okrypterade.
+
+**Bakgrundsuppdatering och offline (1.5.0).** Var 15:e sekund skickar appen kön och frågar servern
+om något ändrats (`GET /api/changes`, ett litet svar). Har admin ändrat leg, korgar eller ytor, eller
+någon tömt, hämtas alla leg på en gång (`GET /api/snapshot`) och sparas i telefonen. Appen frågar
+också direkt när den öppnas igen. Därför går det att välja vilket leg som helst och tömma utan
+täckning. **Inloggning utan server:** den som har loggat in med kontakt på telefonen de senaste
+7 dagarna kan logga in utan server. Appen sparar då bara en saltad hash av lösenordet (PBKDF2-SHA256)
+i säker lagring, och spärrar efter 5 fel lösenord i rad. Tömningarna köas, och appen loggar in mot
+servern i bakgrunden när den når den. Har lösenordet bytts eller kontot stängts av får personen
+logga in igen, och kön ligger kvar tills dess.
 
 **Appikonen:** `android/` och `ios/` ligger inte i git. En `android/` som skapades före 1.4.0 har
 Flutters standardikon, och `flutter build apk` byter inte ut den. Bygg därför test-APK:n med
@@ -149,14 +165,14 @@ kör `./setup.sh` igen efter `git pull` innan du bygger själv.
    bred **TÖMD**-knapp, övriga korgar har 72 dp stora bockknappar, och tömda korgar ligger under
    rubriken **Tömda**. Efter varje tömning visas **ÅNGRA** i 6 sekunder (felknapp med handskar). Tryck på en korg för detaljer, statusrapport
    (OK / snart full / full) och vägbeskrivning.
-6. **Ärenden** (egen flik, sedan 1.5.0): personalen trycker **NYTT ÄRENDE**, väljer nivå (**LÅG**, **MEDEL**,
+6. **Ärenden** (egen flik, sedan 1.6.0): personalen trycker **NYTT ÄRENDE**, väljer nivå (**LÅG**, **MEDEL**,
    **HÖG**), tar upp till tre bilder och skriver en kort beskrivning om de vill. Platsen tas från GPS och kan
    justeras på en liten karta. Admin ser alla ärenden i admin-webben (fliken **Ärenden**), sorterade på nivå,
    och kan själv skicka ett ärende med en prick på kartan till dem som har leget idag. De får en **notis**.
    Ärendet avslutas med **AVSLUTAT**, med valfri bild och kommentar. Öppna ärenden syns också på kartan (romber).
 7. Menyn: byt leg, starta ny runda (t.ex. eftermiddag), min historik, mörkt tema, logga ut.
 
-**Notiser utan Firebase:** appen frågar själv servern efter nya ärenden, var 30:e sekund när den är igång. På
+**Notiser utan Firebase:** appen frågar själv servern efter nya ärenden, var 15:e sekund när den är igång. På
 Android kollar den dessutom ungefär var 15:e minut när appen är stängd (WorkManager; Android bestämmer exakt
 när). På iPhone kommer notisen först när appen är igång. Ingen data går via Google eller Apple.
 
@@ -170,7 +186,7 @@ skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
 - Dagens leg, korgar, ytor och ärenden cachas i Hive. Kartbilder cachas av flutter_map.
 - Varje tömning, utförd yta, statusrapport, nytt eller avslutat ärende läggs först i en **lokal kö** (Hive)
   och syns direkt i appen. Bilderna sparas i telefonen och laddas upp först när ärendet nått servern.
-- Kön skickas till `POST /api/sync` direkt, var 30:e sekund och när appen öppnas igen.
+- Kön skickas till `POST /api/sync` direkt, var 15:e sekund och när appen öppnas igen.
 - Varje händelse har ett **UUID**. Servern registrerar den bara en gång, även om den skickas flera gånger.
 - Servern tål händelser i fel ordning: en tömning kl. 08:10 som synkas efter en från 08:40 skriver
   inte över den senare. Tidsstämplar långt fram i tiden (fel klocka) sätts till serverns tid.
