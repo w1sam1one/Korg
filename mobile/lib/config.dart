@@ -5,15 +5,16 @@ import 'package:latlong2/latlong.dart';
 class AppConfig {
   /// Appens version. Skickas till servern i varje anrop (X-App-Version) så att
   /// servern kan be gamla appar uppdatera (MIN_APP_VERSION). Håll i takt med pubspec.yaml.
-  static const String appVersion = '1.4.0';
+  static const String appVersion = '1.5.0';
 
   /// 10.0.2.2 = datorn som kör Android-emulatorn.
   static const String defaultApiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000');
 
-  /// Får användaren ändra serveradress på inloggningsskärmen?
-  /// Sätt false i skarpa byggen, så att ingen kan peka appen mot en falsk server
-  /// som samlar in lösenord.
-  static const bool allowServerChange = bool.fromEnvironment('ALLOW_SERVER_CHANGE', defaultValue: true);
+  /// Får användaren ändra serveradress på inloggningsskärmen? Nej som standard
+  /// (sedan 1.5.0): personalen ska inte behöva ställa in något, och ingen ska kunna
+  /// peka appen mot en falsk server som samlar in lösenord. Adressen byggs in med
+  /// API_URL. Sätt ALLOW_SERVER_CHANGE=true bara i testbyggen.
+  static const bool allowServerChange = bool.fromEnvironment('ALLOW_SERVER_CHANGE', defaultValue: false);
 
   /// Byt till egen kartserver för större drift (OSM:s publika server har en användarpolicy).
   static const String tileUrl = String.fromEnvironment(
@@ -29,8 +30,9 @@ class AppConfig {
   /// slås på igen senare.
   static const bool routeOptimizationEnabled = false;
 
-  /// Hur ofta appen försöker synka och hämta ändringar.
-  static const Duration syncInterval = Duration(seconds: 30);
+  /// Hur ofta appen skickar kön och frågar servern om admin ändrat något.
+  /// Frågan är liten (/api/changes); allt hämtas bara när något har ändrats.
+  static const Duration syncInterval = Duration(seconds: 15);
 
   /// Största textförstoring som layouten klarar (texten är redan större än standard).
   static const double maxTextScale = 1.3;

@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:korgrundan/models/models.dart';
+import 'package:korgrundan/services/api_client.dart';
 import 'package:korgrundan/services/local_store.dart';
+import 'package:korgrundan/services/offline_login.dart';
 import 'package:korgrundan/state/app_state.dart';
 
 /// Minnesbaserad LocalStore. Kön sorteras som i den riktiga (PendingOp.compareQueueOrder).
@@ -31,6 +33,13 @@ class FakeStore implements LocalStore {
   @override
   Future<void> setJson(String key, Object? value) async => kv[key] = jsonEncode(value);
   @override
+  Iterable<String> get keys => kv.keys.toList();
+  String? offlineLogins;
+  @override
+  Future<String?> readOfflineLogins() async => offlineLogins;
+  @override
+  Future<void> writeOfflineLogins(String json) async => offlineLogins = json;
+  @override
   Future<String?> readToken() async => token;
   @override
   Future<void> writeToken(String t) async => token = t;
@@ -54,7 +63,7 @@ class FakeStore implements LocalStore {
   Future<void> removeOp(String id) async => queue.remove(id);
   @override
   Future<void> clearSession() async {
-    kv.clear();
+    kv.removeWhere((k, _) => !LocalStore.keepOnLogout(k));
     token = null;
   }
 }
@@ -93,6 +102,21 @@ class FakeServer {
   /// Personen som loggar in.
   int staffId = 2;
 
+  /// Lösenordet servern godtar.
+  String password = 'hemligt';
+
+  /// true = servern har API 1.3 (/api/changes och /api/snapshot). false = äldre server (404).
+  bool snapshotEnabled = false;
+
+  /// Ändringsräknaren. Ökas av servern vid varje sparad händelse och av testerna vid "adminändringar".
+  int rev = 1;
+
+  /// Antal hämtade ögonblicksbilder.
+  int snapshots = 0;
+
+  /// Håller kvar svaret på ögonblicksbilden. Svaret visar läget när frågan kom in.
+  Completer<void>? snapshotGate;
+
   /// false = servern är äldre än API 1.2 och saknar ytuppgifter (svarar 404).
   bool tasksEnabled = true;
 
@@ -122,7 +146,23 @@ class FakeServer {
     };
   }
 
+  List<Map<String, dynamic>> _areas() => [
+        {
+          'id': 1,
+          'name': 'Centrum Nord',
+          'bin_ids': [1, 2],
+        },
+        if (snapshotEnabled)
+          {
+            'id': 2,
+            'name': 'Centrum Syd',
+            'bin_ids': [3, 4],
+          },
+      ];
+
   int countedFor(int binId) => emptyings.values.where((e) => e['bin_id'] == binId && e['undone'] == false).length;
+
+  int _areaOf(int binId) => binId <= 2 ? 1 : 2;
 
   Map<String, dynamic> _bin(int id) {
     final mine = emptyings.values.where((e) => e['bin_id'] == id && e['undone'] == false).toList()
@@ -132,7 +172,7 @@ class FakeServer {
       'name': 'Korg $id',
       'lat': 57.70 + id / 1000,
       'lng': 11.96,
-      'area_id': 1,
+      'area_id': _areaOf(id),
       'status': statuses[id] ?? 'ok',
       'sort_order': sortOrders[id],
       'last_emptied_at': mine.isEmpty ? null : mine.last['at'],
@@ -146,18 +186,32 @@ class FakeServer {
     Object? body;
     switch (req.url.path) {
       case '/api/auth/login':
+        if ((jsonDecode(req.body) as Map)['password'] != password) {
+          return http.Response('{"detail":"Fel losenord"}', 401);
+        }
         body = {
           'access_token': 'tok',
           'staff': {'id': staffId, 'name': 'Anna', 'username': 'anna', 'role': 'staff', 'default_area_id': 1},
         };
       case '/api/areas':
-        body = [
-          {
-            'id': 1,
-            'name': 'Centrum Nord',
-            'bin_ids': [1, 2],
-          },
-        ];
+        body = _areas();
+      case '/api/changes':
+        if (!snapshotEnabled) return http.Response('{"detail":"Not Found"}', 404);
+        body = {'rev': rev};
+      case '/api/snapshot':
+        if (!snapshotEnabled) return http.Response('{"detail":"Not Found"}', 404);
+        snapshots++;
+        final snap = {
+          'rev': rev,
+          'areas': _areas(),
+          'bins': [
+            for (final id in [1, 2, 3, 4]) _bin(id)
+          ],
+          'tasks': [_task(10), _task(11)],
+        };
+        final sg = snapshotGate;
+        if (sg != null) await sg.future;
+        body = snap;
       case '/api/areas/1/bins':
         body = [_bin(1), _bin(2)];
         final bg = binsGate;
@@ -191,6 +245,7 @@ class FakeServer {
             taskDones[o['target_id']]?['undone'] = true;
           }
           results.add({'id': o['id'], 'ok': true, 'error': null, 'permanent': false});
+          rev++;
         }
         if (mode == 'lostResponse') throw http.ClientException('anslutningen bröts');
         body = {'results': results, 'bins': []};
@@ -217,10 +272,14 @@ Future<void> pump() async {
   }
 }
 
-Future<(AppState, FakeServer, FakeStore)> start({DateTime Function()? now}) async {
-  final server = FakeServer();
+Future<(AppState, FakeServer, FakeStore)> start({DateTime Function()? now, bool snapshot = false}) async {
+  final server = FakeServer()..snapshotEnabled = snapshot;
   final store = FakeStore();
-  final state = http.runWithClient(() => AppState(store, now: now), () => MockClient(server.handle));
+  final state = http.runWithClient(
+    // Få varv i lösenordshashen, så att testerna går fort. Riktiga appen använder standardvärdet.
+    () => AppState(store, now: now, offlineLogin: OfflineLogin(iterations: 1000)),
+    () => MockClient(server.handle),
+  );
   addTearDown(state.dispose);
   await state.login('http://test', 'anna', 'hemligt');
   await settle(state);
@@ -784,5 +843,172 @@ void main() {
       expect(state.isTaskDone(state.taskById(10)!), isFalse);
       expect(state.undoableTaskOpFor(state.taskById(10)!), isNull);
     });
+  });
+
+  group('bakgrundsuppdatering och alla leg i telefonen (API 1.3)', () {
+    test('alla leg sparas, och ett annat leg kan väljas och tömmas utan täckning', () async {
+      final (state, server, store) = await start(snapshot: true);
+      expect(state.areas.map((a) => a.id), [1, 2]);
+      expect(store.getJson('bins_2'), hasLength(2), reason: 'leg 2 ska finnas i telefonen fast det inte valts');
+
+      server.mode = 'offline';
+      await state.selectArea(state.areas.firstWhere((a) => a.id == 2));
+      expect(state.bins.map((b) => b.id), [3, 4]);
+      await state.markEmptied(state.bins.first);
+      await settle(state);
+      expect(store.queue, hasLength(1));
+      expect(state.isDone(state.binById(3)!), isTrue);
+
+      // Byt fram och tillbaka offline: tömningen syns fortfarande.
+      await state.selectArea(state.areas.firstWhere((a) => a.id == 1));
+      await state.selectArea(state.areas.firstWhere((a) => a.id == 2));
+      expect(state.isDone(state.binById(3)!), isTrue);
+
+      server.mode = 'normal';
+      await state.syncNow();
+      expect(store.queue, isEmpty);
+      expect(server.countedFor(3), 1);
+      expect(state.isDone(state.binById(3)!), isTrue);
+    });
+
+    test('allt hämtas bara när något ändrats, och admins ändring syns vid nästa synk', () async {
+      final (state, server, _) = await start(snapshot: true);
+      final before = server.snapshots;
+      await state.syncNow();
+      await state.syncNow();
+      expect(server.snapshots, before, reason: 'ingen ändring: bara den lilla frågan, ingen ny hämtning');
+
+      // Admin sätter tömningsordningen.
+      server.sortOrders = {2: 1, 1: 2};
+      server.rev++;
+      await state.syncNow();
+      expect(server.snapshots, before + 1);
+      expect(state.orderedBins.map((b) => b.id), [2, 1]);
+    });
+
+    test('ett gammalt svar på ögonblicksbilden döljer inte en nyss kvitterad tömning', () async {
+      final (state, server, store) = await start(snapshot: true);
+      final bin = state.bins.first;
+      server.mode = 'offline';
+      await state.markEmptied(bin);
+      await settle(state);
+      server.mode = 'normal';
+
+      // Bakgrundshämtningen startar före tömningen men svarar efter att den kvitterats.
+      server.rev++;
+      server.snapshotGate = Completer<void>();
+      final refresh = state.refreshData();
+      await pump();
+      await state.syncNow(refresh: false);
+      expect(store.queue, isEmpty);
+      server.snapshotGate!.complete();
+      server.snapshotGate = null;
+      await refresh;
+
+      expect(state.isDone(state.binById(bin.id)!), isTrue);
+    });
+
+    test('en äldre server utan räknaren (404) fungerar som förut', () async {
+      final (state, server, _) = await start();
+      expect(server.snapshots, 0);
+      expect(state.bins.map((b) => b.id), [1, 2]);
+      server.sortOrders = {2: 1, 1: 2};
+      await state.syncNow();
+      expect(state.orderedBins.map((b) => b.id), [2, 1]);
+    });
+  });
+
+  group('inloggning utan server', () {
+    Future<(AppState, FakeServer, FakeStore)> loggedOutOffline({DateTime Function()? now}) async {
+      final (state, server, store) = await start(snapshot: true, now: now);
+      await state.logout();
+      server.mode = 'offline';
+      return (state, server, store);
+    }
+
+    test('den som loggat in förut kommer in, tömmer, och allt skickas när servern nås', () async {
+      final (state, server, store) = await loggedOutOffline();
+      expect(store.token, isNull);
+      expect(store.offlineLogins, isNot(contains('hemligt')), reason: 'lösenordet får aldrig sparas');
+
+      await state.login('http://test', 'Anna', 'hemligt');
+      expect(state.loggedIn, isTrue);
+      expect(state.offlineSession, isTrue);
+      expect(state.online, isFalse);
+      expect(state.areas.map((a) => a.id), [1, 2], reason: 'leglistan finns kvar i telefonen');
+
+      await state.selectArea(state.areas.firstWhere((a) => a.id == 2));
+      expect(state.bins.map((b) => b.id), [3, 4]);
+      await state.markEmptied(state.bins.first);
+      await settle(state);
+      expect(store.queue, hasLength(1));
+
+      server.mode = 'normal';
+      await state.syncNow();
+      expect(state.offlineSession, isFalse);
+      expect(store.token, 'tok');
+      expect(store.queue, isEmpty);
+      expect(server.countedFor(3), 1);
+      expect(state.authExpired, isFalse);
+    });
+
+    test('ingen tidigare inloggning på telefonen: kräver server', () async {
+      final server = FakeServer()..mode = 'offline';
+      final store = FakeStore();
+      final state = http.runWithClient(
+        () => AppState(store, offlineLogin: OfflineLogin(iterations: 1000)),
+        () => MockClient(server.handle),
+      );
+      addTearDown(state.dispose);
+      await expectLater(state.login('http://test', 'anna', 'hemligt'), throwsA(isA<ApiException>()));
+      expect(state.loggedIn, isFalse);
+    });
+
+    test('fel lösenord släpps inte in, och efter 5 fel i rad är det spärrat', () async {
+      final (state, _, _) = await loggedOutOffline();
+      for (var i = 0; i < OfflineLogin.maxFailures; i++) {
+        await expectLater(state.login('http://test', 'anna', 'fel$i'), throwsA(isA<ApiException>()));
+      }
+      expect(state.loggedIn, isFalse);
+      await expectLater(
+        state.login('http://test', 'anna', 'hemligt'),
+        throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('För många'))),
+      );
+      expect(state.loggedIn, isFalse);
+    });
+
+    test('mer än 7 dagar sedan inloggning med kontakt: kräver server', () async {
+      var clock = DateTime(2026, 12, 1, 7);
+      final (state, _, _) = await loggedOutOffline(now: () => clock);
+      clock = clock.add(const Duration(days: 8));
+      await expectLater(state.login('http://test', 'anna', 'hemligt'), throwsA(isA<ApiException>()));
+      expect(state.loggedIn, isFalse);
+    });
+
+    test('bytt lösenord på servern: logga in igen, kön ligger kvar', () async {
+      final (state, server, store) = await loggedOutOffline();
+      await state.login('http://test', 'anna', 'hemligt');
+      await state.selectArea(state.areas.first);
+      await state.markEmptied(state.bins.first);
+      await settle(state);
+
+      server.password = 'nytt-losen';
+      server.mode = 'normal';
+      await state.syncNow();
+      expect(state.authExpired, isTrue);
+      expect(store.queue, hasLength(1), reason: 'tömningen får inte försvinna');
+      expect(server.countedFor(1), 0);
+
+      await state.login('http://test', 'anna', 'nytt-losen');
+      await settle(state);
+      expect(store.queue, isEmpty);
+      expect(server.countedFor(1), 1);
+    });
+  });
+
+  test('PBKDF2-SHA256 ger samma svar som testvektorn i RFC 7914', () {
+    final out = OfflineLogin.pbkdf2(utf8.encode('passwd'), utf8.encode('salt'), 1);
+    final hex = out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    expect(hex, '55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc');
   });
 }

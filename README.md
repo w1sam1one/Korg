@@ -112,17 +112,33 @@ cd mobile
 ./setup.sh --allow-http
 flutter run --dart-define=API_URL=http://192.168.1.50:8000
 
-# Skarpt bygge: låst serveradress (ingen kan peka appen mot en falsk server)
-flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se \
-  --dart-define=ALLOW_SERVER_CHANGE=false
+# Skarpt bygge: adressen byggs in och kan inte ändras i appen (standard sedan 1.5.0)
+flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se
+
+# Testbygge där adressen kan ändras på inloggningsskärmen
+flutter run --dart-define=API_URL=http://10.0.2.2:8000 --dart-define=ALLOW_SERVER_CHANGE=true
 ```
 
 `setup.sh` skapar `android/` och `ios/` och lägger sedan in internet- och platsbehörighet,
 `minSdk 23` (krävs av säker lagring), iOS-texten för platsåtkomst, appens namn och appikonen
-(logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`). I testbyggen kan
-serveradressen ändras under *Serverinställning* på inloggningsskärmen. I skarpa byggen tas
-fältet bort med `ALLOW_SERVER_CHANGE=false`. Appen använder då alltid `API_URL` från bygget och
-struntar i en adress som sparats av ett tidigare testbygge.
+(logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`).
+
+**Serveradressen** byggs in med `API_URL`, så personalen behöver aldrig ställa in något. Sedan 1.5.0
+är fältet *Serverinställning* borta som standard och appen struntar i en adress som sparats av ett
+tidigare testbygge. Bara testbyggen med `ALLOW_SERVER_CHANGE=true` visar fältet. CI-jobbet `apk`
+hämtar adressen från repo-variabeln `API_URL` (GitHub: Settings → Secrets and variables → Actions →
+Variables). Saknas variabeln byggs ett testbygge för emulatorn. Använd `https://` i skarp drift,
+annars går lösenorden okrypterade.
+
+**Bakgrundsuppdatering och offline (1.5.0).** Var 15:e sekund skickar appen kön och frågar servern
+om något ändrats (`GET /api/changes`, ett litet svar). Har admin ändrat leg, korgar eller ytor, eller
+någon tömt, hämtas alla leg på en gång (`GET /api/snapshot`) och sparas i telefonen. Appen frågar
+också direkt när den öppnas igen. Därför går det att välja vilket leg som helst och tömma utan
+täckning. **Inloggning utan server:** den som har loggat in med kontakt på telefonen de senaste
+7 dagarna kan logga in utan server. Appen sparar då bara en saltad hash av lösenordet (PBKDF2-SHA256)
+i säker lagring, och spärrar efter 5 fel lösenord i rad. Tömningarna köas, och appen loggar in mot
+servern i bakgrunden när den når den. Har lösenordet bytts eller kontot stängts av får personen
+logga in igen, och kön ligger kvar tills dess.
 
 **Flöde i appen**
 

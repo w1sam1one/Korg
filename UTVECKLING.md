@@ -93,6 +93,30 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
   `flutter create`, eftersom `android/` och `ios/` inte ligger i git. Inställningarna står i `pubspec.yaml`.
   Kommandot kräver att både `android/` och `ios/` finns (därför skapar CI-jobbet `apk` båda).
 
+## Bakgrundsuppdatering, alla leg offline och inloggning utan server (sedan 1.5.0)
+
+- **Ändringsräknaren** `sync_state.rev` (en rad, migrering 0004) ökas av en lyssnare på alla
+  sessioner (`app/changes.py`) i samma transaktion som varje ändring av `Area`, `Bin` eller `AreaTask`.
+  Ingen endpoint behöver komma ihåg att öka den. Tömningar ändrar korgen och ökar den alltså också.
+  Under Postgres låser ökningen raden till commit, så skrivningar köas efter varandra (inget problem
+  i den här skalan).
+- `GET /api/changes` ger `{rev}`. `GET /api/snapshot` ger `rev`, alla leg, alla aktiva korgar och ytor.
+  Räknaren läses först, så en ändring under tiden ger en äldre `rev` och hämtas vid nästa fråga.
+- **Appen** (`AppState.refreshData`): var 15:e sekund (`AppConfig.syncInterval`) och när appen öppnas
+  frågar den efter räknaren och hämtar ögonblicksbilden bara när den ändrats. Allt sparas per leg
+  (`bins_<id>`, `tasks_<id>`) och räknaren som `rev`. Köade händelser läggs ovanpå även när ett leg
+  läses från telefonen. Svarar servern 404 på `/api/changes` (före API 1.3) hämtas leglistan och
+  dagens leg som förut.
+- **Inloggning utan server** (`lib/services/offline_login.dart`): vid varje inloggning med kontakt
+  sparas en saltad PBKDF2-SHA256-hash (60 000 varv) och personuppgifterna i säker lagring
+  (`offline_logins`, finns kvar efter utloggning). Nås inte servern prövas lösenordet mot hashen:
+  högst 7 dagar sedan senaste inloggningen med kontakt, spärr efter 5 fel i rad, högst 10 personer per
+  telefon. Lösenordet hålls sedan bara i minnet och `syncNow` loggar in mot servern med det
+  (`_reconnect`) innan kön skickas. Utan token anropas inget annat på servern.
+- **Säkerhet att känna till:** en stulen telefon kan användas för att gissa lösenord mot hashen utan
+  servern (PBKDF2 gör varje gissning långsam, men svaga lösenord hittas ändå). Ett konto som stängs av
+  kan logga in offline i upp till 7 dagar, men inget når servern förrän inloggningen mot servern lyckas.
+
 ## Vanliga ändringar steg för steg
 
 ### Lägga till ett fält (exempel: `rfid_tag` på korg)
@@ -163,6 +187,6 @@ API-nyckel, behörighet bara till statusändringar och en egen gräns för antal
 |---|---|---|
 | Inloggningsspärr och anropsgräns ligger i minnet | Fungerar bara med **en** serverprocess | Flytta till databasen eller Redis vid fler processer |
 | Ångra offline syns i loggen som ångrad | Efter ett misslyckat sändningsförsök vet appen inte om tömningen kom fram, så både tömning och ångra skickas | Inget att göra: tömningen räknas inte, och loggen döljer ångrade som standard |
-| Appen frågar servern var 30:e sekund | Lite onödig datatrafik | ETag/`If-None-Match` eller push i en senare version |
+| Appen frågar servern var 15:e sekund när den är öppen | Admins ändringar når en stängd app först när den öppnas | Push (Firebase/APNs) i en senare version, t.ex. med ärenden |
 | OSM:s publika kartserver | Användarpolicy vid större drift | Egen kartserver, ändra `TILE_URL` |
 | SQLite | Bra för ett fåtal samtidiga användare | Postgres via `DATABASE_URL` |

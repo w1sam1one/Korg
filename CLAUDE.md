@@ -26,8 +26,16 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte (senast 2026-12-01)
+## Status – vad som är verifierat och inte (senast 2026-12-03)
 
+- **Version 1.5.0 (2026-12-03): bakgrundsuppdatering, alla leg offline, inloggning utan server och inbyggd
+  serveradress.** Wisam valde offline-inloggning med lösenord (saltad PBKDF2-hash i säker lagring, 7 dagar,
+  spärr efter 5 fel). Servern har API 1.3: `/api/changes` och `/api/snapshot` (migrering 0004, `app/changes.py`).
+  Appen frågar var 15:e sekund och hämtar alla leg bara när räknaren ändrats. Utloggning behåller leg, korgar
+  och ytor i telefonen. `ALLOW_SERVER_CHANGE` är nu `false` som standard, och CI-jobbet `apk` bygger in
+  repo-variabeln `API_URL` (saknas den blir det ett emulatorbygge med ändringsbar adress). Backend **68 tester**,
+  appen **60 tester** (Flutter 3.50.1). Se avsnittet om 1.5.0 i UTVECKLING.md. **Inte provat** i emulator, på
+  telefon eller mot en riktig server från appen; push-notiser när appen är stängd finns inte (kräver Firebase).
 - **Version 1.4.0 (2026-12-01): nytt utseende och logo.** Wisam valde logo A: en vit korg med grön bock på
   blå botten (ingen kommunlogga). Den är appikon på Android och iOS (`flutter_launcher_icons`, körs av
   `setup.sh` och CI-jobbet `apk`) och visas på inloggningen tillsammans med versionsnumret. Nästa korg är ett
