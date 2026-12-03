@@ -332,9 +332,22 @@ class RoutePlan {
 class PendingOp {
   /// Klient-UUID. Servern använder det för att inte registrera samma händelse två gånger.
   final String id;
-  final String type; // empty | undo_empty | status | task_done | undo_task_done
+  final String type; // empty | undo_empty | status | task_done | undo_task_done | issue_create | issue_close | area_day
   final int staffId;
   final int? binId;
+
+  /// Leget för issue_create och area_day.
+  final int? areaId;
+
+  /// Platsen för issue_create.
+  final double? lat;
+  final double? lng;
+
+  /// Allvarlighetsgrad för issue_create: lag | medel | hog.
+  final String? severity;
+
+  /// Beskrivning (issue_create) eller kommentar vid avslut (issue_close).
+  final String? text;
 
   /// Ytuppgiften för task_done / undo_task_done.
   final int? taskId;
@@ -370,6 +383,11 @@ class PendingOp {
     this.targetId,
     this.prevBin,
     this.prevTask,
+    this.areaId,
+    this.lat,
+    this.lng,
+    this.severity,
+    this.text,
     this.seq = 0,
     this.sent = false,
   });
@@ -386,6 +404,11 @@ class PendingOp {
         targetId: targetId,
         prevBin: prevBin,
         prevTask: prevTask,
+        areaId: areaId,
+        lat: lat,
+        lng: lng,
+        severity: severity,
+        text: text,
         seq: seq ?? this.seq,
         sent: sent ?? this.sent,
       );
@@ -408,6 +431,11 @@ class PendingOp {
         targetId: j['target_id'] as String?,
         prevBin: (j['prev_bin'] as Map?)?.cast<String, dynamic>(),
         prevTask: (j['prev_task'] as Map?)?.cast<String, dynamic>(),
+        areaId: j['area_id'] as int?,
+        lat: (j['lat'] as num?)?.toDouble(),
+        lng: (j['lng'] as num?)?.toDouble(),
+        severity: j['severity'] as String?,
+        text: j['text'] as String?,
         createdAt: DateTime.parse(j['created_at'] as String),
         seq: j['seq'] as int? ?? 0,
         // Saknas uppgiften (äldre appversion) vet vi inte – räkna med att den kan ha skickats.
@@ -425,6 +453,11 @@ class PendingOp {
         'target_id': targetId,
         'prev_bin': prevBin,
         'prev_task': prevTask,
+        'area_id': areaId,
+        'lat': lat,
+        'lng': lng,
+        'severity': severity,
+        'text': text,
         'created_at': createdAt.toUtc().toIso8601String(),
         'seq': seq,
         'sent': sent,
@@ -439,6 +472,197 @@ class PendingOp {
         if (taskId != null) 'task_id': taskId,
         if (status != null) 'status': status,
         if (targetId != null) 'target_id': targetId,
+        if (areaId != null) 'area_id': areaId,
+        if (lat != null) 'lat': lat,
+        if (lng != null) 'lng': lng,
+        if (severity != null) 'severity': severity,
+        if (text != null) 'text': text,
+      };
+}
+
+// ================================================================ ärenden
+/// Hur allvarligt ett ärende är. Visas alltid med text och symbol, inte bara färg.
+enum Severity { lag, medel, hog }
+
+Severity severityFromApi(String? s) => switch (s) {
+      'hog' => Severity.hog,
+      'lag' => Severity.lag,
+      _ => Severity.medel,
+    };
+
+String severityToApi(Severity s) => switch (s) {
+      Severity.lag => 'lag',
+      Severity.medel => 'medel',
+      Severity.hog => 'hog',
+    };
+
+String severityLabel(Severity s) => switch (s) {
+      Severity.lag => 'LÅG',
+      Severity.medel => 'MEDEL',
+      Severity.hog => 'HÖG',
+    };
+
+/// En bild till ett ärende. [id] är serverns id (null tills bilden laddats upp).
+class IssuePhoto {
+  final int? id;
+  final String clientId;
+  final String kind; // rapport | avslut
+
+  const IssuePhoto({required this.clientId, this.id, this.kind = 'rapport'});
+
+  factory IssuePhoto.fromJson(Map<String, dynamic> j) => IssuePhoto(
+        id: j['id'] as int?,
+        clientId: j['client_id'] as String,
+        kind: (j['kind'] as String?) ?? 'rapport',
+      );
+
+  Map<String, dynamic> toJson() => {'id': id, 'client_id': clientId, 'kind': kind};
+}
+
+/// Ärende: något som ska åtgärdas på en plats i ett leg. Skapas av personalen
+/// (med bild och nivå) eller av admin (skickas till dem som har leget idag).
+class Issue {
+  /// Serverns id. null = ännu inte skickat (ligger i kön).
+  final int? id;
+
+  /// Klientens UUID. Identifierar ärendet även innan servern fått det.
+  final String clientId;
+  final int? areaId;
+  final String? areaName;
+  final double lat;
+  final double lng;
+  final String description;
+  final Severity severity;
+  final bool closed;
+
+  /// personal | admin
+  final String source;
+  final int? createdBy;
+  final String? createdByName;
+  final DateTime createdAt;
+  final DateTime? closedAt;
+  final int? closedBy;
+  final String? closedByName;
+  final String closeNote;
+  final List<IssuePhoto> photos;
+
+  const Issue({
+    required this.clientId,
+    required this.lat,
+    required this.lng,
+    required this.createdAt,
+    this.id,
+    this.areaId,
+    this.areaName,
+    this.description = '',
+    this.severity = Severity.medel,
+    this.closed = false,
+    this.source = 'personal',
+    this.createdBy,
+    this.createdByName,
+    this.closedAt,
+    this.closedBy,
+    this.closedByName,
+    this.closeNote = '',
+    this.photos = const [],
+  });
+
+  LatLng get point => LatLng(lat, lng);
+  bool get fromAdmin => source == 'admin';
+
+  factory Issue.fromJson(Map<String, dynamic> j) => Issue(
+        id: j['id'] as int?,
+        clientId: j['client_id'] as String,
+        areaId: j['area_id'] as int?,
+        areaName: j['area_name'] as String?,
+        lat: (j['lat'] as num).toDouble(),
+        lng: (j['lng'] as num).toDouble(),
+        description: (j['description'] as String?) ?? '',
+        severity: severityFromApi(j['severity'] as String?),
+        closed: j['status'] == 'avslutad',
+        source: (j['source'] as String?) ?? 'personal',
+        createdBy: j['created_by'] as int?,
+        createdByName: j['created_by_name'] as String?,
+        createdAt: DateTime.parse(j['created_at'] as String),
+        closedAt: _date(j['closed_at']),
+        closedBy: j['closed_by'] as int?,
+        closedByName: j['closed_by_name'] as String?,
+        closeNote: (j['close_note'] as String?) ?? '',
+        photos: [
+          for (final p in (j['photos'] as List?) ?? const []) IssuePhoto.fromJson((p as Map).cast<String, dynamic>()),
+        ],
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'client_id': clientId,
+        'area_id': areaId,
+        'area_name': areaName,
+        'lat': lat,
+        'lng': lng,
+        'description': description,
+        'severity': severityToApi(severity),
+        'status': closed ? 'avslutad' : 'oppen',
+        'source': source,
+        'created_by': createdBy,
+        'created_by_name': createdByName,
+        'created_at': createdAt.toUtc().toIso8601String(),
+        'closed_at': closedAt?.toUtc().toIso8601String(),
+        'closed_by': closedBy,
+        'closed_by_name': closedByName,
+        'close_note': closeNote,
+        'photos': [for (final p in photos) p.toJson()],
+      };
+
+  /// Markerar ärendet som avslutat lokalt (innan servern bekräftat).
+  Issue closedLocally({required DateTime at, required int by, required String byName, String note = ''}) =>
+      Issue.fromJson({
+        ...toJson(),
+        'status': 'avslutad',
+        'closed_at': at.toUtc().toIso8601String(),
+        'closed_by': by,
+        'closed_by_name': byName,
+        'close_note': note,
+      });
+}
+
+/// En bild som väntar på att laddas upp (sparas i telefonen tills den kommit fram).
+class PendingPhoto {
+  /// Bildens klient-UUID.
+  final String id;
+
+  /// Ärendets klient-UUID.
+  final String issueClientId;
+  final String kind; // rapport | avslut
+  final int staffId;
+  final String contentType;
+  final DateTime createdAt;
+
+  const PendingPhoto({
+    required this.id,
+    required this.issueClientId,
+    required this.staffId,
+    required this.createdAt,
+    this.kind = 'rapport',
+    this.contentType = 'image/jpeg',
+  });
+
+  factory PendingPhoto.fromJson(Map<String, dynamic> j) => PendingPhoto(
+        id: j['id'] as String,
+        issueClientId: j['issue_client_id'] as String,
+        kind: (j['kind'] as String?) ?? 'rapport',
+        staffId: j['staff_id'] as int,
+        contentType: (j['content_type'] as String?) ?? 'image/jpeg',
+        createdAt: DateTime.parse(j['created_at'] as String),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'issue_client_id': issueClientId,
+        'kind': kind,
+        'staff_id': staffId,
+        'content_type': contentType,
+        'created_at': createdAt.toUtc().toIso8601String(),
       };
 }
 

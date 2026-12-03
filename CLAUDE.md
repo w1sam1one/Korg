@@ -26,8 +26,23 @@ Läs **README.md** (översikt), **UTVECKLING.md** (arkitektur, hur man gör änd
 2. **Lätt att använda för slutanvändaren:** personal ute med handskar, i solljus och med dålig täckning.
 3. **Framtida utveckling:** läsbar kod, tester, migreringar, bakåtkompatibelt API.
 
-## Status – vad som är verifierat och inte (senast 2026-12-01)
+## Status – vad som är verifierat och inte (senast 2026-12-03)
 
+- **Version 1.5.0 (2026-12-03): ärenden.** Personal skapar ett ärende med bild (högst 3), nivå LÅG/MEDEL/HÖG
+  och valfri text, och kan markera det AVSLUTAT med valfri bild och text. Admin ser alla ärenden i fliken
+  **Ärenden** i admin-webben (öppna först, sedan nivå) och skapar egna med en prick på kartan och en
+  beskrivning till ett leg. Appen visar dem i en tredje flik (Karta – Lista – Ärenden). Wisam valde notiser
+  **utan Firebase**: appen frågar servern var 30:e sekund när den är öppen och ungefär var 15:e minut i
+  bakgrunden på Android (WorkManager), och visar en lokal notis. Appen skickar dagens leg till servern
+  (`area_day`), så admin ser vem som får ärendet. Allt går via offline-kön (`issue_create`, `issue_close`);
+  bilderna laddas upp efteråt (`PUT /api/issues/{id}/photos/{id}`). Servern kodar om bilderna med Pillow
+  (tar bort EXIF/GPS, högst 6 MB, bara JPEG/PNG) och sparar dem i `DATA_DIR/issue_photos` (ta med i
+  säkerhetskopian). `purge-log` gallrar också avslutade ärenden och deras bilder. Migrering 0004, API 1.3.
+  Backend **81 tester**, appen **66 tester** (Flutter 3.50.1). Admin-fliken är provad i Chromium mot en
+  lokal server (skapa, lista, bild, avsluta, inga CSP-fel). Appens synk av ärenden och bilder är körd mot
+  den riktiga backend-servern lokalt. **Inte verifierat:** kamera, notiser och bakgrundskoll på riktig
+  telefon, APK med de nya pluginen (CI-jobbet `apk` bygger det), och iOS. En liten telefon (360 dp, 1,3)
+  med kartfliken ger ett överflöd i flutter_maps attributionsruta (fanns före 1.5.0, inte appens kod).
 - **Version 1.4.0 (2026-12-01): nytt utseende och logo.** Wisam valde logo A: en vit korg med grön bock på
   blå botten (ingen kommunlogga). Den är appikon på Android och iOS (`flutter_launcher_icons`, körs av
   `setup.sh` och CI-jobbet `apk`) och visas på inloggningen tillsammans med versionsnumret. Nästa korg är ett
@@ -111,7 +126,7 @@ DEMO_SEED=1 DEMO_PASSWORD=demo12345 DOCS_ENABLED=1 ROUTE_PROVIDER=local uvicorn 
 python3 scripts/smoke_test.py --url http://localhost:8000 --user anna --password demo12345
 alembic revision --autogenerate -m "beskrivning"   # efter varje ändring i app/models.py
 
-# App (kräver Flutter 3.35+)
+# App (kräver Flutter 3.44+)
 cd mobile && ./setup.sh --allow-http   # flutter create + behörigheter + analyze + test
 flutter analyze && flutter test
 flutter run --dart-define=API_URL=http://10.0.2.2:8000   # Android-emulator
@@ -141,7 +156,7 @@ Demokonton (demodatan har också en yta att städa per leg): `admin`, `anna` (Ce
 
 ## Var utvecklingen ska fortsätta (i prioritetsordning)
 
-1. **Gå igenom TESTA.md avsnitt 4 (admin: Karta och Ordning) och avsnitt 5 i emulatorn** (admins ordning,
+1. **Gå igenom TESTA.md avsnitt 4 (admin: Karta, Ordning och Ärenden) och avsnitt 5 i emulatorn** (admins ordning,
    ytor, KLAR/ÅNGRA, och det nya utseendet och appikonen i 1.4.0) med APK:n från CI eller ett eget bygge,
    och rätta det som inte stämmer i gränssnittet.
 2. **Gå igenom TESTA-CHECKLISTA.md:** riktig Android-telefon, flygplansläge (TESTA.md avsnitt 6, med de nya

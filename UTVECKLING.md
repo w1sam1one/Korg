@@ -70,6 +70,27 @@ Den här guiden är till för den som ska bygga vidare på koden, till exempel i
   och loggen `task_completions`, som fungerar exakt som `emptyings`: `client_event_id` gör den
   idempotent, ångra sätter `undone_at`, och en yta med historik arkiveras. `purge-log` gallrar båda.
 
+## Ärenden (sedan 1.5.0)
+
+- **Servern:** tabellerna `issues` och `issue_photos` (migrering 0004) och `staff.current_area_id/at`, alltså
+  vilket leg personen valde i appen och när. `backend/app/routers/issues.py` har API:t, `services.py` reglerna
+  för `issue_create`, `issue_close` och `area_day` i `/api/sync`, och `photos.py` bildkontrollen.
+- **Idempotens:** ett ärende identifieras av klientens UUID (`issues.client_id` = händelsens id). Ett avslut
+  sparar sitt händelse-id (`close_event_id`). Ett ärende som redan är avslutat behåller sitt första avslut, och
+  ett avslut som gjordes ute *före* att admin öppnade ärendet igen (`reopened_at`) räknas inte.
+- **Bilder:** laddas upp med `PUT`, kroppen är själva bilden. Samma bild-id kan skickas flera gånger. Appen
+  sparar bilden i Hive-boxen `photos` och laddar upp den först när ärendet (och avslutet) lämnat kön, se
+  `AppState._uploadPhotos`. Servern sparar om bilden med Pillow (förminskad till 2048 px, utan EXIF).
+- **Vem får admins ärende?** Alla som valt leget i appen idag (`current_area_today`). Appen skickar
+  `area_day` varje gång personen väljer leg. Ärendet syns ändå för alla i leget, även den som väljer det senare.
+- **Notiser** (`lib/services/issue_alerts.dart`): utan Firebase. `AppState._notifyNewIssues` visar en lokal notis
+  för öppna ärenden från admin som personen inte sett (`seen_issues` i Hive). På Android registreras en
+  WorkManager-uppgift (var 15:e minut) som läser token och leg ur säker lagring (`bg_issue_state`), aldrig ur
+  Hive, eftersom den körs i en egen process. På iPhone finns ingen bakgrundskoll. Vill man ha riktig push
+  senare (FCM/APNs) läggs det till i `IssueAlerts`, och resten av appen påverkas inte.
+- **Testerna:** `backend/tests/test_issues.py` och `mobile/test/issues_test.dart`. Kameran byts ut med
+  `PhotoPicker.pick` och notiserna med en egen `IssueAlerts` (`FakeAlerts`).
+
 ## Utseende och logo (sedan 1.4.0)
 
 - **Tema:** `buildTheme` i `lib/theme.dart`. Ytorna är rent vita, grå eller svarta (ingen färgton från

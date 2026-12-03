@@ -11,7 +11,7 @@ korgrundan/
 │   ├── admin/        Admin-webben (vanlig HTML/JS, Leaflet ingår lokalt)
 │   ├── migrations/   Databasmigreringar (Alembic), körs automatiskt vid start
 │   ├── scripts/      smoke_test.py – kontrollerar en körande server
-│   └── tests/        pytest (41 tester)
+│   └── tests/        pytest (81 tester)
 ├── mobile/           Flutter-appen (iOS + Android)
 ├── osrm/             Skript + compose för egen OSRM-server på Proxmox
 ├── .github/          CI (tester, lint, säkerhetsregler) + Dependabot
@@ -103,7 +103,7 @@ helt räknar appen själv. Linjen ritas då prickad och en remsa förklarar varf
 
 ## 3. Flutter-appen
 
-Kräver Flutter 3.35 eller senare.
+Kräver Flutter 3.44 eller senare (notispaketet `flutter_local_notifications` kräver det sedan 1.5.0).
 
 ```bash
 cd mobile
@@ -117,8 +117,9 @@ flutter build apk --release --dart-define=API_URL=https://korgrundan.example.se 
   --dart-define=ALLOW_SERVER_CHANGE=false
 ```
 
-`setup.sh` skapar `android/` och `ios/` och lägger sedan in internet- och platsbehörighet,
-`minSdk 23` (krävs av säker lagring), iOS-texten för platsåtkomst, appens namn och appikonen
+`setup.sh` skapar `android/` och `ios/` och lägger sedan in internet-, plats- och notisbehörighet,
+`minSdk 23` (krävs av säker lagring), desugaring i Android-bygget (krävs av notiserna), iOS-texterna för
+plats, kamera och bilder, notisraden i `AppDelegate.swift`, appens namn och appikonen
 (logon: en vit korg med grön bock på blå botten, `dart run flutter_launcher_icons`). I testbyggen kan
 serveradressen ändras under *Serverinställning* på inloggningsskärmen. I skarpa byggen tas
 fältet bort med `ALLOW_SERVER_CHANGE=false`. Appen använder då alltid `API_URL` från bygget och
@@ -142,7 +143,16 @@ struntar i en adress som sparats av ett tidigare testbygge.
    bred **TÖMD**-knapp, övriga korgar har 72 dp stora bockknappar, och tömda korgar ligger under
    rubriken **Tömda**. Efter varje tömning visas **ÅNGRA** i 6 sekunder (felknapp med handskar). Tryck på en korg för detaljer, statusrapport
    (OK / snart full / full) och vägbeskrivning.
-6. Menyn: byt leg, starta ny runda (t.ex. eftermiddag), min historik, mörkt tema, logga ut.
+6. **Ärenden** (egen flik, sedan 1.5.0): personalen trycker **NYTT ÄRENDE**, väljer nivå (**LÅG**, **MEDEL**,
+   **HÖG**), tar upp till tre bilder och skriver en kort beskrivning om de vill. Platsen tas från GPS och kan
+   justeras på en liten karta. Admin ser alla ärenden i admin-webben (fliken **Ärenden**), sorterade på nivå,
+   och kan själv skicka ett ärende med en prick på kartan till dem som har leget idag. De får en **notis**.
+   Ärendet avslutas med **AVSLUTAT**, med valfri bild och kommentar. Öppna ärenden syns också på kartan (romber).
+7. Menyn: byt leg, starta ny runda (t.ex. eftermiddag), min historik, mörkt tema, logga ut.
+
+**Notiser utan Firebase:** appen frågar själv servern efter nya ärenden, var 30:e sekund när den är igång. På
+Android kollar den dessutom ungefär var 15:e minut när appen är stängd (WorkManager; Android bestämmer exakt
+när). På iPhone kommer notisen först när appen är igång. Ingen data går via Google eller Apple.
 
 **Design för utomhusbruk:** alla tryckytor är minst 64 dp, texten är större än standard och
 kontrasten hög (svart/vitt, inga färgtonade ytor). Status visas alltid med symbol och text. Mörkt tema finns för tidiga vintermorgnar. Telefonens textstorlek
@@ -151,8 +161,9 @@ skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
 
 ### Offline – så fungerar det
 
-- Dagens leg, korgar och ytor cachas i Hive. Kartbilder cachas av flutter_map.
-- Varje tömning, utförd yta och statusrapport läggs först i en **lokal kö** (Hive) och syns direkt i appen.
+- Dagens leg, korgar, ytor och ärenden cachas i Hive. Kartbilder cachas av flutter_map.
+- Varje tömning, utförd yta, statusrapport, nytt eller avslutat ärende läggs först i en **lokal kö** (Hive)
+  och syns direkt i appen. Bilderna sparas i telefonen och laddas upp först när ärendet nått servern.
 - Kön skickas till `POST /api/sync` direkt, var 30:e sekund och när appen öppnas igen.
 - Varje händelse har ett **UUID**. Servern registrerar den bara en gång, även om den skickas flera gånger.
 - Servern tål händelser i fel ordning: en tömning kl. 08:10 som synkas efter en från 08:40 skriver
@@ -177,7 +188,11 @@ skärmläsare (TalkBack/VoiceOver) läser upp kartmarkörerna.
 | GET | `/api/task-completions` | admin | Logg över utförda ytor |
 | GET/POST/PATCH/DELETE | `/api/bins…` | admin (GET: alla) | Korgar (CRUD) |
 | POST | `/api/bins/{id}/status` | personal | Rapportera fyllnadsgrad |
-| POST | `/api/sync` | personal | Offline-kö: `empty`, `undo_empty`, `status`, `task_done`, `undo_task_done` |
+| POST | `/api/sync` | personal | Offline-kö: `empty`, `undo_empty`, `status`, `task_done`, `undo_task_done`, `issue_create`, `issue_close`, `area_day` |
+| GET | `/api/areas/{id}/issues` | personal | Ärenden i ett leg (öppna, och avslutade senaste dygnet) |
+| PUT | `/api/issues/{klient-id}/photos/{bild-id}` | personal | Ladda upp en bild (JPEG/PNG, högst 6 MB) |
+| GET | `/api/issues/{id}/photos/{bild-id}` | personal | Visa en bild (kräver inloggning) |
+| GET/POST/PATCH/DELETE | `/api/issues…` | admin | Alla ärenden, sorterade på nivå. Skapa, avsluta, öppna igen, ta bort |
 | GET | `/api/emptyings?format=csv` | admin | Tömningslogg med filter, CSV-export |
 | POST | `/api/route/optimize` | personal | Föreslagen ordning + geometri (max 10/min per person) |
 | GET/POST/PATCH | `/api/staff…` | admin | Personal, ordinarie leg, roll |
@@ -212,8 +227,12 @@ Det här behöver du själv ordna:
 - Sätt `JWT_SECRET`. Exponera inte OSRM:s port 5000 utanför servernätet.
 - Admin-vyn är tänkt för internt nät eller VPN.
 - **Säkerhetskopiera** data-volymen och testa att återställningen fungerar.
-- **Personuppgifter:** loggen visar vem som tömde vad och när. Bestäm en gallringstid
-  (`purge-log`) och stäm av med arbetsgivaren om GDPR och eventuell MBL-förhandling innan skarp drift.
+- **Personuppgifter:** loggen visar vem som tömde vad och när, och bilder i ärenden kan visa personer eller
+  registreringsskyltar. Bestäm en gallringstid (`purge-log` raderar även avslutade ärenden med bilder) och
+  stäm av med arbetsgivaren om GDPR och eventuell MBL-förhandling innan skarp drift.
+- **Bilder i ärenden:** servern tar bara emot JPEG och PNG (högst 6 MB), öppnar och sparar om varje bild som
+  JPEG (då försvinner GPS-position och annan metadata) och sparar den med ett slumpat namn i
+  `DATA_DIR/issue_photos`. Bilderna visas bara för inloggade. Säkerhetskopiera den katalogen med databasen.
 - SQLite räcker för ett leg eller en stadsdel. Byt till Postgres via `DATABASE_URL` om många
   ska skriva samtidigt. Migreringarna körs automatiskt vid start.
 

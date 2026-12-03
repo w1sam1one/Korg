@@ -87,11 +87,16 @@ Gå igenom listan och bocka av:
 - [ ] Personal: skapa en person med ordinarie leg. Byt lösenord på `anna` → hennes app loggas ut.
 - [ ] Logg: filtrera på leg/person/datum → **Exportera CSV** → öppna i LibreOffice/Excel.
       Å, ä och ö ska visas rätt.
+- [ ] **Ärenden:** fliken Karta → **+ Ärende till personalen** → klicka i kartan → välj **Hög** → skriv en
+      beskrivning. Raden "Går till: …" visar vem som valt leget i appen idag → **Skicka ärende**.
+- [ ] Fliken **Ärenden** (räknare i fliken, röd när något är högt): listan står hög → låg. Klicka på ett ärende →
+      bilderna visas (klicka för större) → **Avsluta** med kommentar → ärendet hamnar under *Avslutade*. **Öppna
+      igen** och **Ta bort** fungerar. Ett nytt ärende från appen syns inom 30 s med ett meddelande.
 - [ ] Gör fönstret smalt (mobilbredd) → sidan ska fortfarande gå att använda.
 
 ## 5. Appen i Android-emulatorn
 
-Kräver Flutter 3.35 eller senare (`flutter --version`) och en emulator i Android Studio.
+Kräver Flutter 3.44 eller senare (`flutter --version`) och en emulator i Android Studio.
 
 ```bash
 cd korgrundan/mobile
@@ -108,7 +113,8 @@ Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Br
 | Gör | Förväntat |
 |---|---|
 | Appens ikon på hemskärmen | Blå ikon med vit korg och grön bock, och namnet **Korgrundan** |
-| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.4.0) längst ner |
+| Inloggningsskärmen | Logon, namnet Korgrundan och versionsnumret (1.5.0) längst ner |
+| Efter inloggningen (Android 13+) | Telefonen frågar om appen får visa notiser → Tillåt |
 | Logga in som `anna` | "Välj leg för idag", **Centrum Nord** överst |
 | Välj **Centrum Syd** (vikariat) | Bara Centrum Syds korgar på kartan. Under appfältet en förloppsrad och texten "0 av … tömda" |
 | Meny → Byt leg | Leget du har valt har brickan **VALT NU** |
@@ -124,6 +130,11 @@ Sätt emulatorns position: **⋯ (Extended controls) → Location →** sök "Br
 | Mörkt tema: gå igenom karta, lista och en korg | Svart bakgrund, vit text, inget som är svårt att läsa |
 | Telefonens textstorlek på max | Inget text- eller knappfel i layouten. TÖMD-knappen ligger under korgens namn |
 | Slå på TalkBack | Markörerna läses upp ("Nästa, nummer 1, Brunnsparken, full") |
+| Fliken **Ärenden** → **NYTT ÄRENDE** | Tre stora knappar LÅG/MEDEL/HÖG, TA BILD (kameran öppnas, emulatorns kamera räcker), beskrivning och en liten karta med en prick. SKICKA går inte att trycka förrän en nivå är vald |
+| Skicka ärendet | Det syns i listan och som en romb på kartan. I admin-webben inom 30 s, med bilden |
+| Admin skickar ett ärende till leget (avsnitt 4) | Inom 30 s: notis "Nytt ärende (hög)" och siffra på fliken Ärenden. Tryck på notisen → fliken Ärenden öppnas |
+| Stäng appen helt, admin skickar ett ärende, vänta upp till 15–20 min | Notisen kommer ändå (Android, kräver nät). Den kan dröja om telefonen sparar batteri |
+| Ett ärende → **AVSLUTAT** → ta bild, skriv kommentar → **MARKERA SOM AVSLUTAT** | Ärendet hamnar under *Avslutade idag*. Admin ser bild och kommentar |
 
 ## 6. Riktig telefon + offline-test
 
@@ -136,11 +147,12 @@ flutter run --dart-define=API_URL=http://192.168.1.50:8000     # din dators IP
 1. Välj leg medan du har täckning.
 2. Slå på **flygplansläge**.
 3. Töm tre korgar, rapportera en som **FULL**, ångra en tömning och markera en yta som **KLAR**.
+   Skapa ett ärende **med bild** och avsluta ett annat. Båda visar **EJ SKICKAT**.
    → Gul remsa "Offline", och molnikonen visar en siffra (köade händelser).
 4. **Stäng appen helt** (svep bort den) och öppna den igen → allt är kvar, siffran också.
 5. Slå av flygplansläge → inom 30 s försvinner siffran.
 6. Admin → Tömningslogg: tömningarna har tiden då du *tryckte*, och "Mottagen av servern" är senare.
-   Den ångrade tömningen syns inte.
+   Den ångrade tömningen syns inte. Admin → Ärenden: det nya ärendet med bild och det avslutade ärendet.
 
 **Fler fall att prova:**
 

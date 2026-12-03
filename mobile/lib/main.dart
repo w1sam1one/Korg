@@ -4,6 +4,7 @@ import 'config.dart';
 import 'screens/area_picker_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/issue_alerts.dart';
 import 'services/local_store.dart';
 import 'state/app_scope.dart';
 import 'state/app_state.dart';
@@ -13,7 +14,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = LocalStore();
   await store.init();
-  final state = AppState(store);
+  final alerts = IssueAlerts();
+  final state = AppState(store, alerts: alerts);
+  // Trycker man på en notis om ett nytt ärende visas fliken Ärenden.
+  alerts.onOpen = () => state.tabRequest.value = HomeTab.issues;
+  await alerts.init();
   await state.init();
   runApp(KorgrundanApp(state: state));
 }
